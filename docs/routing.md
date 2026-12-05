@@ -42,6 +42,14 @@ When an account hits a limit, the provider answers `429` with the time the windo
 
 If every account of a provider is resting, clients get `429` with `Retry-After` set to when the first one is back.
 
+## Resets
+
+Some Claude and Codex accounts hold resets: Claude's limit resets (under **Settings → Usage** on claude.ai) and Codex's rate-limit reset credits. Spending one refills some or all of the account's limits early. Resets expire on a date the provider sets.
+
+An account's page in the panel lists its resets, what each refills and when it expires. **Use** spends one after you confirm. A resting account also offers the reset that refills the limit that ran out. When a reset refills the limit an account ran out of, the account serves again straight away. Either way, Mainspring then reads its new limits. The [management key](usage.md#t3-code) can spend resets too.
+
+Mainspring reads an account's resets every 6 hours, after you use one, and when you choose **Check now** if they're more than 10 minutes old. It also reads a Codex account's resets when its usage shows a different count. Anthropic answers only a few reads in a row before refusing for a while, so after a refusal Mainspring waits 30 minutes. Claude offers resets only to some accounts, and an account that isn't offered any shows none.
+
 ## Fallback
 
 On a retryable error before any output has streamed, Mainspring tries the next account, then the fallback provider. Once a response has started streaming, it can't switch without the tool seeing a broken answer, so the error goes to the tool.

@@ -27,11 +27,11 @@ T3 Code reads limits from hubs that speak CLIProxyAPI's management API, which Ma
 
 The accounts then show under **Usage → Limits**. Only Claude and Codex accounts appear, because T3 Code reads their providers' own usage formats.
 
-The management key can read limits, clear an account's cooldown and spend a Codex rate-limit reset credit. It can't send prompts. **Replace key** under **Settings → Usage hub** stops the old one working.
+The management key can read limits, clear an account's cooldown and spend one of an account's [resets](routing.md#resets). It can't send prompts. **Replace key** under **Settings → Usage hub** stops the old one working.
 
 ## Your own tools
 
-`GET /v1/pool` returns every account with its status, its limit windows and when each resets, the next account per provider, and your key's live sessions. Every answer from the chat endpoints also says which account served it, in `X-Mainspring-*` headers. See [`/v1/pool`](api.md#get-v1pool) and [response headers](api.md#response-headers) for the fields.
+`GET /v1/pool` returns every account with its status, its limit windows and when each resets, how many [resets](routing.md#resets) it holds, the next account per provider, and your key's live sessions. Every answer from the chat endpoints also says which account served it, in `X-Mainspring-*` headers. See [`/v1/pool`](api.md#get-v1pool) and [response headers](api.md#response-headers) for the fields.
 
 ```sh
 curl -s https://mainspring.your-tailnet.ts.net/v1/pool -H "Authorization: Bearer $MAINSPRING_KEY"

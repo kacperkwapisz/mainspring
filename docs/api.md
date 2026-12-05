@@ -149,7 +149,8 @@ The pool as a client sees it: every account with its status and limits, which on
           "plan": "Max",
           "status": "next",
           "sessions": 2,
-          "windows": [{ "label": "5 hours", "left": 62, "resets_at": 1794366000000, "period_ms": 18000000 }]
+          "windows": [{ "label": "5 hours", "left": 62, "resets_at": 1794366000000, "period_ms": 18000000 }],
+          "resets": { "left": 1, "expires_at": 1795219200000 }
         }
       ]
     }
@@ -161,6 +162,8 @@ The pool as a client sees it: every account with its status and limits, which on
 ```
 
 `status` is `next`, `active`, `cooling`, `benched` or `needs_sign_in`.
+
+`resets` is how many [resets](routing.md#resets) the account holds and when the first one expires. It's left out until Mainspring has read them, and for providers without resets.
 
 `incidents` lists open incidents on a provider's status page that affect requests, newest first: `provider`, `company`, `name`, `impact`, `status`, `started_at` and `url`. It's empty when there are none. Anthropic's, OpenAI's and Cursor's status pages are followed.
 
@@ -205,6 +208,8 @@ A small management API for usage dashboards such as T3 Code. It's off until you 
 - `GET https://chatgpt.com/backend-api/wham/usage`
 - `GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits`
 - `POST https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume`, which spends one of the account's Codex reset credits
+- `GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1`, which lists the account's Claude limit resets in its `cedar_ember` field
+- `POST https://api.anthropic.com/api/organizations/<organization id>/reset_rate_limits`, which spends one of the account's Claude limit resets
 
 ## GET /health
 

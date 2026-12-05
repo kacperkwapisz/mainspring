@@ -24,6 +24,9 @@ One coding session, identified from what the client sends (Claude Code session i
 **Cooldown** (*resting* in copy):
 A credential skipped until a time, after a 429 or repeated auth failures. Spent windows cool until they reset.
 
+**Reset**:
+Something an account holds that refills its limits early when spent: Claude's limit resets, Codex's rate-limit reset credits. Providers grant them and they expire. Only the operator spends one. Not the same as a window resetting on its own.
+
 **Bench** (*in rotation* off):
 A credential the operator took out of rotation.
 

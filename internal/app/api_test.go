@@ -221,6 +221,40 @@ func TestManagementAPIForUsageDashboards(t *testing.T) {
 	if res.Code != 403 {
 		t.Fatalf("non-usage URLs must be refused: %d", res.Code)
 	}
+	call := func(method, url string) int {
+		body := strings.NewReader(`{"auth_index":"` + a.ID + `","method":"` + method + `","url":"` + url + `"}`)
+		req := httptest.NewRequest(http.MethodPost, "/v0/management/api-call", body)
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		b.Handler.ServeHTTP(res, req)
+		return res.Code
+	}
+	// Claude's reset endpoints are allowed (404: the account is a Codex one).
+	for _, url := range []string{
+		"https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1",
+		"https://api.anthropic.com/api/organizations/0b1c2d3e-aaaa-bbbb-cccc-000000000001/reset_rate_limits",
+	} {
+		method := "GET"
+		if strings.HasSuffix(url, "reset_rate_limits") {
+			method = "POST"
+		}
+		if code := call(method, url); code != 404 {
+			t.Fatalf("%s %s: %d", method, url, code)
+		}
+	}
+	for _, url := range []string{
+		"https://api.anthropic.com/api/organizations/x/../../oauth/token/reset_rate_limits",
+		"https://api.anthropic.com/api/organizations/abc/reset_rate_limits?x=1",
+		"https://api.anthropic.com/api/organizations/%2e%2e/reset_rate_limits",
+		"https://api.anthropic.com/api/organizations/abc/reset_rate_limits#frag",
+		"https://api.anthropic.com/api/organizations/abc\\n/reset_rate_limits",
+		"https://api.anthropic.com.evil.example/api/organizations/abc/reset_rate_limits",
+	} {
+		if code := call("POST", url); code != 403 {
+			t.Fatalf("%s must be refused: %d", url, code)
+		}
+	}
 }
 
 func TestPanelServesAppAndAssets(t *testing.T) {

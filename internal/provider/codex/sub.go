@@ -24,16 +24,7 @@ const (
 func init() { sub.Register(domain.ProviderCodex, FetchSub) }
 
 func FetchSub(ctx context.Context, credential domain.Credential) (sub.Snapshot, error) {
-	headers := map[string]string{
-		"Authorization": "Bearer " + credential.Tokens.AccessToken,
-		"Accept":        "application/json",
-		"Originator":    Originator,
-		"User-Agent":    UserAgent,
-	}
-	if id := accountID(credential); id != "" {
-		headers["ChatGPT-Account-Id"] = id
-	}
-	res, err := provider.GetJSON(ctx, usageURL, headers)
+	res, err := provider.GetJSON(ctx, usageURL, backendHeaders(credential))
 	if err != nil {
 		return sub.Snapshot{}, err
 	}
@@ -51,8 +42,9 @@ func ParseSub(raw any) sub.Snapshot {
 	u := sub.AsMap(raw)
 	snap := sub.Snapshot{Plan: titlePlan(sub.AsStr(sub.FirstMap(u, "plan_type", "planType")))}
 	credits := sub.AsMap(sub.FirstMap(u, "rate_limit_reset_credits", "rateLimitResetCredits"))
-	if n, ok := sub.Num(sub.FirstMap(credits, "available_count", "availableCount")); ok {
-		snap.Note = fmt.Sprintf("%.0f reset credits", n)
+	if n, ok := sub.Num(sub.FirstMap(credits, "applicable_available_count", "applicableAvailableCount", "available_count", "availableCount")); ok {
+		left := int(n)
+		snap.ResetsLeft = &left
 	}
 	rate := sub.AsMap(sub.FirstMap(u, "rate_limit", "rateLimit"))
 	review := sub.AsMap(sub.FirstMap(u, "code_review_rate_limit", "codeReviewRateLimit"))

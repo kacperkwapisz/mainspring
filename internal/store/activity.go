@@ -19,6 +19,7 @@ const (
 	ActivityBenched   = "benched"    // taken out of or put back into rotation
 	ActivityKeyAdded  = "key_added"  // a LocalKey was created
 	ActivityKeyRevoke = "key_revoke" // a LocalKey was revoked
+	ActivityResetUsed = "reset_used" // one of an account's resets was spent
 )
 
 // ActivityEvent is one thing Mainspring did or noticed.

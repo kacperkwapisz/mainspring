@@ -123,7 +123,7 @@ url = "https://mainspring.example/mcp"
 bearer_token_env_var = "MAINSPRING_KEY"
 ```
 
-Codex can talk to Mainspring over WebSockets (`supports_websockets = true`). Usage dashboards such as T3 Code can read pooled limits through a management key (**Settings → Usage hub**). The key reads limits, can clear a cooldown and spend a Codex rate-limit reset credit, and can't send prompts.
+Codex can talk to Mainspring over WebSockets (`supports_websockets = true`). Usage dashboards such as T3 Code can read pooled limits through a management key (**Settings → Usage hub**). The key reads limits, can clear a cooldown and spend a reset, and can't send prompts.
 
 ## Configuration
 

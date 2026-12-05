@@ -39,6 +39,9 @@ type Snapshot struct {
 	Account  string            `json:"account_id,omitempty"` // the provider's account id, when reported
 	Note     string            `json:"note,omitempty"`
 	Windows  []Window          `json:"windows,omitempty"`
+	// ResetsLeft is how many resets the usage read says the account holds, for
+	// providers that report it there. Reading the resets themselves is separate.
+	ResetsLeft *int `json:"resets_left,omitempty"`
 	// RetryAt is set when the usage endpoint refused the read (429): when to try again, unix ms.
 	RetryAt int64 `json:"retry_at,omitempty"`
 }

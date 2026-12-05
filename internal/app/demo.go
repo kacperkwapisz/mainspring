@@ -72,6 +72,19 @@ func SeedDemo(b *Booted) error {
 	r.ObserveWindows(cd.ID, "headers", codexWin(100, 0, 0, 68*h))
 	r.RateLimited(cd.ID, route.Limit{Until: now.Add(68 * time.Hour).UnixMilli(), Label: "7 days", Account: true})
 
+	// Resets: kk@ is out with two it can use now, alex@ holds one for when it
+	// hits a limit, and sam@ on Codex has two credits.
+	seedDemoResets(r, map[string][]domain.Reset{
+		kk.ID: {
+			{ID: "full_dec", Label: "Full reset", Left: 1, ExpiresAt: ms(5*24*h + 12*h), Clears: []string{"5 hours", "7 days"}, Usable: true},
+			{ID: "session_week", Label: "5-hour reset", Left: 2, ExpiresAt: ms(9 * 24 * h), Clears: []string{"5 hours"}, Usable: true},
+		},
+		kacper.ID: {
+			{ID: "session_week", Label: "5-hour reset", Left: 1, ExpiresAt: ms(9 * 24 * h), Clears: []string{"5 hours"}, Blocked: "It can be used once the account hits a limit"},
+		},
+		cd.ID: {{Label: "Reset", Left: 2, ExpiresAt: ms(17 * 24 * h), Usable: true}},
+	})
+
 	cursor := add(domain.ProviderCursor, "alex@example.com", "Pro", nil)
 	grok := add(domain.ProviderGrok, "alex@example.com", "SuperGrok", nil)
 	oc := add(domain.ProviderOpenCode, "Service key", "", nil)

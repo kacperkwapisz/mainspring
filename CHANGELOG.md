@@ -2,6 +2,12 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.10.0] - 2026-12-05
+
+- See and use your accounts' resets. Claude's limit resets and Codex's rate-limit reset credits show on each account's page, with what each one refills and when it expires. **Use** spends one after you confirm, and an account resting for a limit the reset refills serves again straight away. A resting account offers the reset that refills the limit that ran out.
+- `/v1/pool` says how many resets each account holds and when the first one expires.
+- The management key can also list and spend Claude limit resets, as it already could Codex reset credits.
+
 ## [1.9.0] - 2026-11-22
 
 - Generate and edit images on your ChatGPT plans. Mainspring serves the OpenAI Images API at `/v1/images/generations` and `/v1/images/edits` on your Codex accounts, the same way Codex's own image tool uses the plan. Use `gpt-image-2` as the model; ChatGPT serves GPT Image 2 on Codex accounts whatever model you name. Image quota is separate from chat: an account that runs out of image quota passes the call to your next Codex account and keeps serving chat, and an account resting for a chat limit can still make images.

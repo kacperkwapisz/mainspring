@@ -1,6 +1,7 @@
 package route
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"testing"
@@ -226,5 +227,48 @@ func TestTimeBasedSessionIDsGetDistinctShortIDs(t *testing.T) {
 	b := shortID("sid:pi-019a7f3c-2222-7000-8000-000000000002")
 	if a == b || len(a) != 6 {
 		t.Fatalf("%q %q", a, b)
+	}
+}
+
+func TestRefillGuessesWhatAResetRefilled(t *testing.T) {
+	used, until := 100.0, time.Now().Add(time.Hour).UnixMilli()
+	setup := func(t *testing.T) *Engine {
+		e, err := New(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.ObserveWindows("a", "headers", []Window{
+			{ID: "5h", Label: "5 hours", UsedPercent: &used, ResetsAt: &until, Rejected: true},
+			{ID: "7d", Label: "7 days", UsedPercent: &used, ResetsAt: &until},
+			{ID: "x", Label: "Extra usage", UsedPercent: &used, Soft: true},
+		})
+		e.RateLimited("a", Limit{Until: until, Label: "5 hours", Account: true})
+		return e
+	}
+	spent := func(e *Engine) map[string]bool {
+		out := map[string]bool{}
+		st := e.Get("a")
+		for _, w := range st.Windows {
+			out[w.Label] = w.Left() < 100
+		}
+		out["cooling"] = st.CoolUntil != 0
+		return out
+	}
+	for name, tc := range map[string]struct {
+		labels []string
+		want   map[string]bool
+	}{
+		"named":       {[]string{"5 hours"}, map[string]bool{"5 hours": false, "7 days": true, "Extra usage": true, "cooling": false}},
+		"none named":  {nil, map[string]bool{"5 hours": false, "7 days": false, "Extra usage": true, "cooling": false}},
+		"unknown":     {[]string{"7-day Cowork"}, map[string]bool{"5 hours": false, "7 days": true, "Extra usage": true, "cooling": false}},
+		"other limit": {[]string{"7 days"}, map[string]bool{"5 hours": true, "7 days": false, "Extra usage": true, "cooling": true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := setup(t)
+			e.Refill("a", tc.labels)
+			if got := spent(e); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

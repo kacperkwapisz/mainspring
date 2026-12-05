@@ -32,6 +32,10 @@ func registerPoolAPI(mux *httpx.Mux, hub *proxy.Hub) {
 			ResetsAt *int64   `json:"resets_at,omitempty"`
 			PeriodMS int64    `json:"period_ms,omitempty"`
 		}
+		type resets struct {
+			Left      int   `json:"left"`
+			ExpiresAt int64 `json:"expires_at,omitempty"`
+		}
 		type account struct {
 			Label     string   `json:"label"`
 			Plan      string   `json:"plan,omitempty"`
@@ -40,6 +44,7 @@ func registerPoolAPI(mux *httpx.Mux, hub *proxy.Hub) {
 			CoolUntil int64    `json:"cool_until,omitempty"`
 			Sessions  int      `json:"sessions"`
 			Windows   []window `json:"windows"`
+			Resets    *resets  `json:"resets,omitempty"`
 		}
 		convert := func(a apiAccount) account {
 			out := account{Label: a.Label, Plan: a.Plan, Status: a.Status, Stale: a.Stale, CoolUntil: a.CoolUntil, Sessions: a.Sessions, Windows: []window{}}
@@ -48,6 +53,9 @@ func registerPoolAPI(mux *httpx.Mux, hub *proxy.Hub) {
 					continue
 				}
 				out.Windows = append(out.Windows, window{Label: win.Label, Left: win.Left, ResetsAt: win.ResetsAt, PeriodMS: win.PeriodMS})
+			}
+			if a.Resets != nil {
+				out.Resets = &resets{Left: a.Resets.Left, ExpiresAt: a.Resets.ExpiresAt}
 			}
 			return out
 		}

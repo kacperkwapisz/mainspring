@@ -82,10 +82,12 @@ func main() {
 		}
 	}()
 	go func() {
-		// Refresh tokens first, then read limits for accounts that went quiet.
+		// Refresh tokens first, then read limits for accounts that went quiet
+		// and resets that are hours old.
 		tick := func() {
 			_, _ = proxy.KeepaliveCredentials(context.Background(), booted.Hub)
 			proxy.PollUsage(context.Background(), booted.Hub, proxy.UsageMaxAge)
+			proxy.PollResets(context.Background(), booted.Hub, proxy.ResetsMaxAge)
 		}
 		tick()
 		t := time.NewTicker(proxy.UsageMaxAge)

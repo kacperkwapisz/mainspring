@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -41,6 +42,28 @@ type apiWindow struct {
 	Soft     bool     `json:"soft,omitempty"`
 }
 
+// apiResets is what an account holds, leaving out resets that expired since
+// the last read.
+type apiResets struct {
+	Left      int            `json:"left"`
+	ExpiresAt int64          `json:"expires_at,omitempty"` // when the first one expires
+	Grants    []domain.Reset `json:"grants"`
+	CheckedAt int64          `json:"checked_at"`
+}
+
+func toAPIResets(r *domain.Resets, now int64) *apiResets {
+	if r == nil {
+		return nil
+	}
+	kept := domain.Resets{Grants: []domain.Reset{}}
+	for _, g := range r.Grants {
+		if g.Left > 0 && (g.ExpiresAt == nil || *g.ExpiresAt > now) {
+			kept.Grants = append(kept.Grants, g)
+		}
+	}
+	return &apiResets{Left: kept.Left(), ExpiresAt: kept.FirstExpiry(), Grants: kept.Grants, CheckedAt: r.CheckedAt}
+}
+
 type apiAccount struct {
 	ID            string            `json:"id"`
 	Provider      domain.ProviderID `json:"provider"`
@@ -68,6 +91,8 @@ type apiAccount struct {
 	RequestsToday int64             `json:"requests_today"`
 	USDToday      float64           `json:"usd_today"`
 	CanCheck      bool              `json:"can_check"`
+	CanReset      bool              `json:"can_reset"`        // the provider's accounts can hold resets
+	Resets        *apiResets        `json:"resets,omitempty"` // nil until read
 	ExpiresAt     *int64            `json:"expires_at,omitempty"`
 	UpdatedAt     int64             `json:"updated_at"`
 	CreatedAt     int64             `json:"created_at"`
@@ -135,7 +160,7 @@ func (v poolView) account(hub *proxy.Hub, c domain.Credential, order int) apiAcc
 		InRotation: !st.Benched, CoolWindow: st.CoolWindow, CoolSince: st.CoolSince,
 		BenchedAt: st.BenchedAt, SignInError: st.SignInError, SignInAt: st.SignInAt,
 		ObservedAt: st.ObservedAt, Source: st.Source, Sessions: v.sessionsOn[c.ID],
-		CanCheck: sub.Supported(c.Provider), ExpiresAt: c.ExpiresAt, UpdatedAt: c.UpdatedAt, CreatedAt: c.CreatedAt,
+		CanCheck: sub.Supported(c.Provider), CanReset: proxy.HasResets(c.Provider), Resets: toAPIResets(st.Resets, v.now), ExpiresAt: c.ExpiresAt, UpdatedAt: c.UpdatedAt, CreatedAt: c.CreatedAt,
 		Windows: []apiWindow{},
 	}
 	if a.Plan == "" {
@@ -378,7 +403,55 @@ func registerAPI(mux *httpx.Mux, hub *proxy.Hub, gate Gate) {
 		if fresh, err := hub.Vault.Get(c.ID); err == nil && fresh != nil {
 			c = fresh
 		}
+		if proxy.HasResets(c.Provider) && proxy.ResetsStale(hub, c.ID, proxy.ResetsFresh) {
+			_, _ = proxy.CheckResets(ctx, hub, *c) // limits are what was asked for; resets are a bonus
+		}
 		httpx.JSON(w, 200, accountDetail(hub, *c, proxy.Zone(hub)))
+	}))
+	mux.Handle(http.MethodPost, "/api/accounts/{id}/resets/use", authed(func(w http.ResponseWriter, r *http.Request) {
+		c := credOr404(w, hub, httpx.Param(r, "id"))
+		if c == nil {
+			return
+		}
+		if !proxy.HasResets(c.Provider) {
+			apiError(w, 400, "no_resets", providerName(c.Provider)+" accounts don't hold resets")
+			return
+		}
+		body, _ := httpx.ParseBody(r)
+		resetID := strings.TrimSpace(httpx.JSONField(body, "reset_id"))
+		requestID := strings.TrimSpace(httpx.JSONField(body, "request_id"))
+		if requestID == "" {
+			requestID = proxy.NewRequestID()
+		}
+		// The spend outlives the panel's request: once sent, its answer is
+		// recorded even if the browser has gone.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 40*time.Second)
+		defer cancel()
+		used, err := proxy.UseReset(ctx, hub, *c, resetID, requestID)
+		var refused *sub.UseError
+		var notSent *sub.NotSentError
+		who := providerName(c.Provider)
+		switch {
+		case errors.As(err, &refused) && refused.Code == "bad_request":
+			apiError(w, 400, refused.Code, refused.Message)
+			return
+		case errors.As(err, &refused):
+			apiError(w, 409, refused.Code, refused.Message)
+			return
+		case errors.As(err, &notSent):
+			apiError(w, 502, "reset_not_sent", "Couldn't use the reset: "+notSent.Error()+". Nothing was sent to "+who)
+			return
+		case err != nil:
+			httpx.JSON(w, 502, map[string]any{"error": map[string]any{"code": "reset_unknown", "request_id": requestID,
+				"message": "Mainspring got no answer from " + who + ", so the reset may or may not have been used (" + err.Error() + ")"}})
+			return
+		}
+		if fresh, err := hub.Vault.Get(c.ID); err == nil && fresh != nil {
+			c = fresh
+		}
+		out := accountDetail(hub, *c, proxy.Zone(hub))
+		out["cleared"] = used.Cleared
+		httpx.JSON(w, 200, out)
 	}))
 	mux.Handle(http.MethodPost, "/api/accounts/{id}/rename", authed(func(w http.ResponseWriter, r *http.Request) {
 		c := credOr404(w, hub, httpx.Param(r, "id"))

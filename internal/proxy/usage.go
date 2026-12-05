@@ -49,6 +49,7 @@ func CheckUsage(ctx context.Context, hub *Hub, cred domain.Credential) sub.Snaps
 		hub.Router.SetPlan(cred.ID, snap.Plan)
 	}
 	fillIdentity(hub, cred.ID, snap)
+	noteResetsCount(hub, cred, snap.ResetsLeft)
 	return snap
 }
 

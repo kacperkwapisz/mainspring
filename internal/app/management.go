@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,6 +25,21 @@ var managementURLs = map[string]domain.ProviderID{
 	"GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits":          domain.ProviderCodex,
 	"POST https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume": domain.ProviderCodex,
 	"GET https://api.anthropic.com/api/oauth/usage":                              domain.ProviderClaude,
+	"GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1":   domain.ProviderClaude,
+}
+
+// claudeClaimURL is where a Claude limit reset is spent; the path names the
+// account's organization.
+var claudeClaimURL = regexp.MustCompile(`^POST https://api\.anthropic\.com/api/organizations/[A-Za-z0-9-]{1,64}/reset_rate_limits$`)
+
+func managementTarget(method, target string) (domain.ProviderID, bool) {
+	if p, ok := managementURLs[method+" "+target]; ok {
+		return p, true
+	}
+	if claudeClaimURL.MatchString(method + " " + target) {
+		return domain.ProviderClaude, true
+	}
+	return "", false
 }
 
 func managementAuthed(hub *proxy.Hub, r *http.Request) bool {
@@ -93,7 +109,7 @@ func registerManagement(mux *httpx.Mux, hub *proxy.Hub) {
 			httpx.JSON(w, 400, map[string]any{"error": "missing method"})
 			return
 		}
-		want, ok := managementURLs[method+" "+target]
+		want, ok := managementTarget(method, target)
 		if !ok {
 			httpx.JSON(w, 403, map[string]any{"error": "Mainspring only forwards the providers' usage endpoints"})
 			return
@@ -134,6 +150,9 @@ func registerManagement(mux *httpx.Mux, hub *proxy.Hub) {
 		}
 		defer res.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		if method == http.MethodPost && res.StatusCode >= 200 && res.StatusCode < 300 {
+			proxy.NoteManagementSpend(hub, cred, raw) // both POST URLs spend a reset
+		}
 		header := map[string][]string{}
 		for k, v := range res.Header {
 			header[k] = v

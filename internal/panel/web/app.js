@@ -217,6 +217,19 @@
     return m ? `${m[1]}-${m[2]}${m[3]}` : (label || "");
   }
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  // ["5-hour", "7-day"] → "5-hour and 7-day"
+  const listOf = (xs) => (xs.length < 2 ? xs[0] || "" : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
+  // The limits a reset refills, worded for a sentence: "the 5-hour and 7-day limits".
+  const refillsText = (labels, fallback) => (labels && labels.length ? `the ${listOf(labels.map(noun))} ${labels.length > 1 ? "limits" : "limit"}` : fallback);
+  // A random UUID. crypto.randomUUID needs a secure context, which a plain
+  // http address isn't.
+  function newRequestId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
 
   window.Mainspring = { fmt, icon, MARK, SPINNER, api, T, PROVIDERS };
 
@@ -240,6 +253,8 @@
       drawer: null, drawerData: null,
       dialog: null,        // { kind, ...state }
       checking: {},
+      resetRetry: null, // { key, id } of a reset spend the provider didn't refuse but that didn't finish
+      resetting: {}, // account id -> a spend is under way
       timers: [],
       // Live updates: /api/events names what changed and the panel reloads that.
       es: null, live: false, lastEvent: 0, lastSafety: 0, dirty: {},
@@ -639,6 +654,49 @@
           T.done(id, "error", `Couldn't check ${a.label}`, e.message);
         } finally { this.checking[a.id] = false; }
       },
+      // Resets refill an account's limits early. Spending one can't be undone,
+      // so it asks first. Until the provider has answered, the attempt keeps its
+      // request id: using that reset again sends the same one, and the provider
+      // spends nothing more for a request it has already seen.
+      resetLine(g) {
+        const parts = [];
+        if (!g.usable && g.blocked) parts.push(g.blocked);
+        else if (g.clears && g.clears.length) parts.push("Refills " + refillsText(g.clears));
+        if (g.expires_at) parts.push((g.left > 1 ? "First expires " : "Expires ") + fmt.day(g.expires_at));
+        return parts.join(" · ");
+      },
+      // The reset to offer on a resting account: one that refills the limit
+      // that ran out and as little else as possible, expiring soonest.
+      bestReset(a) {
+        const usable = a && a.resets ? a.resets.grants.filter((g) => g.usable) : [];
+        const fits = (g) => !a.cool_window || !g.clears || !g.clears.length || g.clears.includes(a.cool_window);
+        const width = (g) => (g.clears && g.clears.length) || 99;
+        return usable.filter(fits).sort((x, y) => width(x) - width(y) || (x.expires_at || Infinity) - (y.expires_at || Infinity))[0] || null;
+      },
+      async useReset(a, g) {
+        const left = g.left > 1 ? `${fmt.plural(g.left - 1, "reset", "resets")} of this kind ${g.left === 2 ? "stays" : "stay"}.` : "It's the last one of this kind.";
+        const ok = await this.confirm(`Use a reset on ${a.label}?`, `Mainspring spends one ${this.esc(g.label.toLowerCase())}, and ${this.esc(refillsText(g.clears, "its limits"))} ${g.clears && g.clears.length === 1 ? "refills" : "refill"} now. ${left}`, "Use reset", false);
+        if (!ok || this.resetting[a.id]) return;
+        this.resetting[a.id] = true;
+        const key = a.id + "|" + (g.id || "");
+        const requestId = this.resetRetry && this.resetRetry.key === key ? this.resetRetry.id : newRequestId();
+        this.resetRetry = { key, id: requestId };
+        const id = T.busy(`Using a reset on ${a.label}`, `Asking ${PROVIDERS[a.provider]?.name || a.provider} to refill its limits`);
+        try {
+          const res = await api("POST", `/api/accounts/${a.id}/resets/use`, { reset_id: g.id || "", request_id: requestId });
+          this.resetRetry = null;
+          T.done(id, "success", `Used a reset on ${a.label}`, res.cleared && res.cleared.length ? cap(refillsText(res.cleared)) + (res.cleared.length > 1 ? " are full again" : " is full again") : undefined);
+          this.loadPool();
+          if (this.drawer === a.id) this.drawerData = res;
+        } catch (e) {
+          // 400 and 409 mean nothing was spent; anything else may have been.
+          if (e.status === 400 || e.status === 409) this.resetRetry = null;
+          T.done(id, "error", `Couldn't use a reset on ${a.label}`, e.message);
+          if (this.drawer === a.id) this.openDrawer(a.id, true);
+        } finally {
+          this.resetting[a.id] = false;
+        }
+      },
       async openDrawer(id, quiet) {
         this.drawer = id;
         try { this.drawerData = await api("GET", `/api/accounts/${id}`); }
@@ -933,6 +991,7 @@
           case "benched": return d.in_rotation ? `Put ${b(d.account)} back in rotation` : `Took ${b(d.account)} out of rotation`;
           case "key_added": return `Created the key ${b(d.key)}`;
           case "key_revoke": return `Revoked the key ${b(d.key)}`;
+          case "reset_used": return `Used a ${this.esc((d.reset || "reset").toLowerCase())} on ${b(d.account)}` + (d.cleared && d.cleared.length ? `. ${this.esc(cap(refillsText(d.cleared)))} ${d.cleared.length > 1 ? "are" : "is"} full again` : "");
         }
         return this.esc(ev.kind);
       },

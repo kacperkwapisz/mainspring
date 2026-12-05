@@ -26,6 +26,8 @@ type State struct {
 	Benched     bool     `json:"benched,omitempty"`
 	BenchedAt   int64    `json:"benched_at,omitempty"`
 	Plan        string   `json:"plan,omitempty"`
+	// Resets the account holds, as last read. Nil until read.
+	Resets *domain.Resets `json:"resets,omitempty"`
 }
 
 // Cooling reports whether the credential rests at time now.
@@ -172,6 +174,11 @@ func (e *Engine) Get(id string) State {
 	if s := e.states[id]; s != nil {
 		cp := *s
 		cp.Windows = append([]Window(nil), s.Windows...)
+		if s.Resets != nil {
+			r := *s.Resets
+			r.Grants = append([]domain.Reset(nil), s.Resets.Grants...)
+			cp.Resets = &r
+		}
 		return cp
 	}
 	return State{}
@@ -487,6 +494,44 @@ func (e *Engine) SetPlan(id, plan string) {
 	}
 	e.mu.Lock()
 	e.state(id).Plan = plan
+	e.persist(id, true)
+	e.mu.Unlock()
+}
+
+// Refill records that spending a reset refilled the windows with these
+// labels, and ends the cooldown when the window that ran out is among them.
+// No labels means every window. Labels that match no recorded window mean the
+// provider named limits Mainspring doesn't track, so only the window that ran
+// out counts as refilled. The next limits read replaces the guess.
+func (e *Engine) Refill(id string, labels []string) {
+	named := map[string]bool{}
+	for _, l := range labels {
+		named[l] = true
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.state(id)
+	all, matched := len(labels) == 0, false
+	for _, w := range s.Windows {
+		matched = matched || named[w.Label]
+	}
+	refilled := func(label string) bool { return all || named[label] || (!matched && label == s.CoolWindow) }
+	zero := 0.0
+	for i, w := range s.Windows {
+		if !w.Soft && refilled(w.Label) {
+			s.Windows[i].UsedPercent, s.Windows[i].Rejected, s.Windows[i].ResetsAt = &zero, false, nil
+		}
+	}
+	if s.CoolWindow == "" || refilled(s.CoolWindow) {
+		s.CoolUntil, s.CoolWindow, s.CoolSince, s.Failures = 0, "", 0, 0
+	}
+	e.persist(id, true)
+}
+
+// SetResets remembers the resets the account holds.
+func (e *Engine) SetResets(id string, r domain.Resets) {
+	e.mu.Lock()
+	e.state(id).Resets = &r
 	e.persist(id, true)
 	e.mu.Unlock()
 }

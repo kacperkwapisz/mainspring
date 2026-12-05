@@ -610,7 +610,7 @@
               <div class="head"><div class="t">Usage hub</div><div class="d">Lets T3 Code and other dashboards read pooled limits with a management key</div></div>
               <div class="card">
                 <div class="setting-row"><div class="name">Share limits with dashboards</div><div class="desc" x-text="settings.hub_key ? 'Dashboards connect with the management key to ' + location.origin : 'Create a management key first'"></div><span class="switch-hit"><button class="switch" role="switch" :disabled="!settings.hub_key" :aria-checked="settings.hub_enabled ? 'true' : 'false'" aria-label="Share limits" @click="saveSetting({hub_enabled: !settings.hub_enabled})"></button></span></div>
-                <div class="setting-row"><div class="name">Management key</div><div class="desc" x-text="settings.hub_key ? 'Created ' + fmt.day(settings.hub_key_created_at) + '. It reads limits and can clear a cooldown or spend a Codex reset credit, but never sends prompts' : 'None yet. A management key reads limits and can clear a cooldown, but never sends prompts'"></div>
+                <div class="setting-row"><div class="name">Management key</div><div class="desc" x-text="settings.hub_key ? 'Created ' + fmt.day(settings.hub_key_created_at) + '. It reads limits and can clear a cooldown or spend a reset, but never sends prompts' : 'None yet. A management key reads limits and can clear a cooldown, but never sends prompts'"></div>
                   <div style="display:flex;gap:8px"><button class="btn btn-secondary btn-sm" @click="createHubKey()" x-text="settings.hub_key ? 'Replace key' : 'Create management key'"></button><template x-if="settings.hub_key"><button class="btn btn-ghost btn-sm" @click="removeHubKey()">Delete</button></template></div></div>
               </div>
             </div>
@@ -684,13 +684,13 @@
         <div class="subtle" style="margin-top:6px" x-show="drawerData.account.status === 'next'">New sessions come here first</div>
         <div class="subtle" style="margin-top:6px" x-show="drawerData.account.status === 'cooling'" x-text="(drawerData.account.cool_window ? 'Its ' + noun(drawerData.account.cool_window) + ' limit ran out. ' : '') + (drawerData.account.cool_until ? 'Back ' + fmt.in(drawerData.account.cool_until, now) + ', at ' + fmt.clock(drawerData.account.cool_until) : '')"></div>
         <template x-if="drawerData.account.status === 'needs_sign_in'"><div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;align-items:flex-start"><div class="subtle" x-text="rowMessage(drawerData.account)"></div><button class="btn btn-ink btn-sm" @click="closeDrawer(); startLogin(drawerData.account.provider)">Sign in again</button></div></template>
-        <template x-if="drawerData.account.status === 'cooling'"><div style="margin-top:10px"><button class="btn btn-secondary btn-sm" @click="api('POST','/api/accounts/' + drawerData.account.id + '/reset-cooldown').then(() => { T.ok('Cleared the cooldown'); loadPool(); openDrawer(drawerData.account.id, true) })">Try it now anyway</button></div></template>
+        <template x-if="drawerData.account.status === 'cooling'"><div style="margin-top:10px;display:flex;gap:8px"><template x-if="bestReset(drawerData.account)"><button class="btn btn-ink btn-sm" :disabled="!!resetting[drawerData.account.id]" @click="useReset(drawerData.account, bestReset(drawerData.account))" x-text="'Use a ' + bestReset(drawerData.account).label.toLowerCase()"></button></template><button class="btn btn-secondary btn-sm" @click="api('POST','/api/accounts/' + drawerData.account.id + '/reset-cooldown').then(() => { T.ok('Cleared the cooldown'); loadPool(); openDrawer(drawerData.account.id, true) })">Try it now anyway</button></div></template>
       </section>
       <template x-if="drawerData.account.can_check">
         <section>
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
             <h3 style="margin:0">Limits <span class="muted small" style="font-weight:400" x-text="drawerData.account.observed_at ? 'From ' + (drawerData.account.source === 'usage' ? 'the usage API ' : 'response headers ') + fmt.ago(drawerData.account.observed_at, now) : 'Not read yet'"></span></h3>
-            <button class="btn btn-secondary btn-sm" @click="check(drawerData.account)" :disabled="checking[drawerData.account.id]"><span x-show="checking[drawerData.account.id]" x-html="SPINNER"></span>Check now</button>
+            <button class="btn btn-secondary btn-sm" @click="check(drawerData.account)" :disabled="!!checking[drawerData.account.id]"><span x-show="checking[drawerData.account.id]" x-html="SPINNER"></span>Check now</button>
           </div>
           <template x-if="!drawerData.account.windows.length"><div class="subtle">Mainspring reads limits from each response. Check now to read them straight away</div></template>
           <template x-for="w in drawerData.account.windows" :key="w.id">
@@ -700,6 +700,20 @@
               <span class="bar" :class="drawerData.account.status === 'next' && drawerData.account.provider === 'claude' ? 'accent' : ''"><i :style="'width:' + (w.left || 0) + '%'"></i></span>
               <span class="mono muted" style="width:68px" x-text="w.resets_at ? fmt.clock(w.resets_at) : ''"></span>
               <span class="subtle nowrap" x-text="w.resets_at ? fmt.in(w.resets_at, now) : ''"></span>
+            </div>
+          </template>
+        </section>
+      </template>
+      <template x-if="drawerData.account.resets && drawerData.account.resets.grants.length">
+        <section>
+          <h3>Resets <span class="muted small" style="font-weight:400" x-text="'Read ' + fmt.ago(drawerData.account.resets.checked_at, now)"></span></h3>
+          <template x-for="g in drawerData.account.resets.grants" :key="(g.id || '') + g.label">
+            <div style="display:flex;align-items:center;gap:10px;min-height:44px">
+              <div style="flex:1;min-width:0">
+                <div><span class="strong" x-text="g.label"></span><span class="subtle num" x-show="g.left > 1" x-text="' × ' + g.left"></span></div>
+                <div class="small subtle" x-text="resetLine(g)"></div>
+              </div>
+              <button class="btn btn-secondary btn-sm" :disabled="!g.usable || !!resetting[drawerData.account.id]" :title="g.usable ? '' : g.blocked" @click="useReset(drawerData.account, g)">Use</button>
             </div>
           </template>
         </section>
@@ -944,7 +958,7 @@
       <template x-if="dialog.kind === 'hubkey'"><div style="display:flex;flex-direction:column;gap:20px">
         <div><div class="dialog-head"><h2>Management key</h2></div><div class="subtle">In T3 Code, open Settings → Providers → Usage providers → Add hub, then paste the address and this key</div></div>
         <div class="field"><div class="label">Hub URL</div><div class="secret"><span class="mono" x-text="location.origin"></span><button class="btn btn-secondary btn-sm" @click="copy(location.origin, 'the address', $el)"><span x-html="icon('copy')"></span>Copy</button></div></div>
-        <div class="field"><div class="label">Key</div><div class="secret"><span class="mono" x-text="dialog.secret"></span><button class="btn btn-secondary btn-sm" @click="copy(dialog.secret, 'the key', $el)"><span x-html="icon('copy')"></span>Copy</button></div><div class="help">Copy it now. Mainspring won't show it again. It reads limits and can clear a cooldown or spend a Codex reset credit, but never sends prompts</div></div>
+        <div class="field"><div class="label">Key</div><div class="secret"><span class="mono" x-text="dialog.secret"></span><button class="btn btn-secondary btn-sm" @click="copy(dialog.secret, 'the key', $el)"><span x-html="icon('copy')"></span>Copy</button></div><div class="help">Copy it now. Mainspring won't show it again. It reads limits and can clear a cooldown or spend a reset, but never sends prompts</div></div>
         <div class="dialog-foot"><button class="btn btn-ink" @click="closeDialog()">Done</button></div>
       </div></template>
 

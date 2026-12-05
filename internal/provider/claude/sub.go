@@ -20,14 +20,7 @@ const (
 func init() { sub.Register(domain.ProviderClaude, FetchSub) }
 
 func FetchSub(ctx context.Context, credential domain.Credential) (sub.Snapshot, error) {
-	headers := map[string]string{
-		"Authorization":  "Bearer " + credential.Tokens.AccessToken,
-		"Content-Type":   "application/json",
-		"anthropic-beta": oauthBeta,
-		"Accept":         "application/json, text/plain, */*",
-		"User-Agent":     ua,
-		"Cache-Control":  "no-cache",
-	}
+	headers := oauthHeaders(credential)
 	var (
 		usage    any
 		usageErr error

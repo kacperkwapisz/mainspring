@@ -16,8 +16,8 @@ func TestParseCodexSub(t *testing.T) {
 	if snap.Plan != "Plus" {
 		t.Fatalf("plan %s", snap.Plan)
 	}
-	if snap.Note != "2 reset credits" {
-		t.Fatalf("note %s", snap.Note)
+	if snap.ResetsLeft == nil || *snap.ResetsLeft != 2 {
+		t.Fatalf("resets %v", snap.ResetsLeft)
 	}
 	if len(snap.Windows) != 2 {
 		t.Fatalf("windows %+v", snap.Windows)
