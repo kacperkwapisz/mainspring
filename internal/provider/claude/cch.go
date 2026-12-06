@@ -40,11 +40,6 @@ func SignCch(body, fallbackBilling string) string {
 	return string(unsigned)
 }
 
-type textBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
 func ensurePlaceholder(body, fallback string) string {
 	var parsed map[string]any
 	if json.Unmarshal([]byte(body), &parsed) != nil {
@@ -63,7 +58,15 @@ func ensurePlaceholder(body, fallback string) string {
 		if fallback == "" {
 			return body
 		}
-		body = spliceSystem(body, prependBilling(system, fallback))
+		// Write the body out again rather than splice text into it: it is
+		// parsed and written again before it is sent, and the cch has to be
+		// computed over those same bytes.
+		parsed["system"] = prependBilling(system, fallback)
+		raw, err := json.Marshal(parsed)
+		if err != nil {
+			return body
+		}
+		body = string(raw)
 	}
 	if _, ok := digitsOffset(body); ok {
 		return body
@@ -95,46 +98,22 @@ func ensurePlaceholder(body, fallback string) string {
 	return strings.Replace(body, jsonQuote(billing), jsonQuote(next), 1)
 }
 
-func prependBilling(system any, billing string) []textBlock {
-	block := textBlock{Type: "text", Text: billing}
+// prependBilling puts the billing block before the system prompt. Existing
+// blocks stay as sent, cache_control included.
+func prependBilling(system any, billing string) []any {
+	block := map[string]any{"type": "text", "text": billing}
 	if s, ok := system.(string); ok {
-		return []textBlock{block, {Type: "text", Text: s}}
+		return []any{block, map[string]any{"type": "text", "text": s}}
 	}
 	if arr, ok := system.([]any); ok {
-		out := []textBlock{block}
-		for _, item := range arr {
-			m, _ := item.(map[string]any)
-			out = append(out, textBlock{Type: strOr(m["type"], "text"), Text: strOr(m["text"], "")})
-		}
-		return out
+		return append([]any{block}, arr...)
 	}
-	return []textBlock{block}
-}
-
-func spliceSystem(body string, system []textBlock) string {
-	raw, _ := json.Marshal(system)
-	trimmed := strings.TrimSpace(body)
-	if strings.HasSuffix(trimmed, "}") {
-		inner := strings.TrimSpace(trimmed[:len(trimmed)-1])
-		if strings.HasSuffix(inner, "{") {
-			return inner + `"system":` + string(raw) + "}"
-		}
-		return inner + `,"system":` + string(raw) + "}"
-	}
-	return body
+	return []any{block}
 }
 
 func jsonQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
-}
-
-func strOr(v any, fallback string) string {
-	s, _ := v.(string)
-	if s == "" {
-		return fallback
-	}
-	return s
 }
 
 func digitsOffset(body string) (int, bool) {

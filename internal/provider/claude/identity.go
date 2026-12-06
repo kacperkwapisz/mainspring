@@ -6,18 +6,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/kacperkwapisz/mainspring/internal/translate"
 )
 
 const (
 	fingerprintSalt = "59cf53e54c78"
-	cliVersion      = "2.1.322"
+	cliVersion      = "2.1.337"
 	cliIdentity     = "You are Claude Code, Anthropic's official CLI for Claude."
-	ua              = "claude-cli/2.1.322 (external, cli)"
+	ua              = "claude-cli/2.1.337 (external, cli)"
 	packageVersion  = "0.128.0"
 	runtimeVersion  = "v26.12.1"
 	osName          = "MacOS"
@@ -29,9 +31,27 @@ const (
 	advisorBeta     = "advisor-tool-2026-03-01"
 )
 
-var nativeEntry = map[string]bool{"cli": true, "sdk-cli": true, "claude-vscode": true}
-var uaNative = regexp.MustCompile(`(?i)^claude-cli/\d+\.\d+\.\d+\s+\(external,\s*[^,)]+(?:,\s*agent-sdk/\d+\.\d+\.\d+)?\)$`)
-var constantBetas = []string{"interleaved-thinking-2025-05-14", redact, "thinking-token-count-2026-05-13", "context-management-2025-06-27", "prompt-caching-scope-2026-01-05"}
+// nativeEntry lists the entrypoints Claude Code 2.1.337 puts in its User-Agent
+// and billing header: its known-entrypoint table plus local_projects, which it
+// sets for itself on requests.
+var nativeEntry = map[string]bool{
+	"cli": true, "mcp": true, "sdk-cli": true, "sdk-ts": true, "sdk-py": true, "bench": true,
+	"claude-vscode": true, "claude-code-github-action": true, "local-agent": true, "local_agent": true,
+	"claude-desktop": true, "claude-desktop-3p": true, "remote": true, "remote_baku": true,
+	"remote_cowork": true, "remote_trigger": true, "remote_cowork_trigger": true, "remote_aibo": true,
+	"remote_aibo_trigger": true, "remote_desktop": true, "remote_mobile": true, "remote_projects": true,
+	"claude_in_slack": true, "claude-in-slack": true, "claude-in-teams": true, "claude-security": true,
+	"ssh-remote": true, "claude-coworker": true, "claude-coworker-terminal": true, "local_projects": true,
+}
+
+// hostEntry matches the names a desktop host may give its requests
+// (CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS), such as claude-desktop-3p-acme.
+var hostEntry = regexp.MustCompile(`^(?:claude-desktop-3p|local-agent)-[a-z]+$`)
+
+// uaNative matches Claude Code's User-Agent: the entrypoint, then optional
+// fields such as agent-sdk/0.2.1, client-app/x or workload/cron.
+var uaNative = regexp.MustCompile(`^claude-cli/\d+\.\d+\.\d+\s+\(external,\s*([a-z0-9_-]+)(?:,\s*[A-Za-z0-9!#$%&'*+.^_|~-]+/[^,()\s][^,()]*)*\)$`)
+var constantBetas = []string{"interleaved-thinking-2025-05-14", redact, "context-management-2025-06-27", "prompt-caching-scope-2026-01-05", "tool-provenance-2026-10-26", "thinking-token-count-2026-05-13"}
 var trailingBetas = []string{"server-side-fallback-2026-06-01", "fallback-credit-2026-06-01", "structured-outputs-2025-12-15"}
 
 type Prepare struct {
@@ -77,7 +97,12 @@ func prepareUpstream(body any, accessToken, credentialID, accountID string, inbo
 		capBreakpoints(b)
 	}
 	sessionID := sessionFrom(b, inbound, credentialID)
-	applyMetadata(b, credentialID, accountID, sessionID)
+	// Real Claude Code sends its own user_id with a device_id and keeps it.
+	// Requests Mainspring builds in Claude Code's shape (web search) carry none
+	// and take the credential's.
+	if cloaked || (!countTokens && !hasDeviceID(b)) {
+		applyMetadata(b, credentialID, accountID, sessionID)
+	}
 	raw, _ := json.Marshal(b)
 	signed := SignCch(string(raw), billingHeader(b, true))
 	var parsed map[string]any
@@ -96,8 +121,10 @@ func RestoreStreamChunk(chunk any, reverse map[string]string) any {
 func detectNative(inbound map[string]string, body any, countTokens bool) bool {
 	uaVal := header(inbound, "user-agent")
 	entry := parseEntry(uaVal)
-	xApp := header(inbound, "x-app") == "cli"
-	uaOk := uaNative.MatchString(strings.TrimSpace(uaVal))
+	// Claude Code sends x-app cli-bg from background sessions.
+	app := header(inbound, "x-app")
+	xApp := app == "cli" || app == "cli-bg"
+	uaOk := entry != ""
 	betas := header(inbound, "anthropic-beta")
 	betasOk := false
 	for _, b := range strings.Split(betas, ",") {
@@ -107,16 +134,17 @@ func detectNative(inbound map[string]string, body any, countTokens bool) bool {
 	}
 	userID := translate.AsStr(translate.AsMap(translate.AsMap(body)["metadata"])["user_id"])
 	metaOk := countTokens || len(userID) > 0
-	return nativeEntry[entry] && xApp && uaOk && betasOk && metaOk
+	return (nativeEntry[entry] || hostEntry.MatchString(entry)) && xApp && uaOk && betasOk && metaOk
 }
 
+// parseEntry returns the entrypoint of a Claude Code User-Agent, or "" when
+// the User-Agent isn't one.
 func parseEntry(uaVal string) string {
-	re := regexp.MustCompile(`(?i)^claude-cli/\S+\s+\(external,\s*([^,)]+)`)
-	m := re.FindStringSubmatch(uaVal)
+	m := uaNative.FindStringSubmatch(strings.TrimSpace(uaVal))
 	if len(m) < 2 {
 		return ""
 	}
-	return strings.TrimSpace(m[1])
+	return m[1]
 }
 
 func header(inbound map[string]string, name string) string {
@@ -154,11 +182,6 @@ func claudeBetas(body map[string]any, requested string, countTokens bool) string
 			continue
 		}
 		out = append(out, beta)
-	}
-	// The disguise moves a caller's system prompt into role "system" messages,
-	// which Claude only accepts with this beta.
-	if asked["mid-conversation-system-2026-04-07"] || hasRoleSystem(body) {
-		out = append(out, "mid-conversation-system-2026-04-07")
 	}
 	if asked[advisorBeta] || hasAdvisorTool(body) {
 		out = append(out, advisorBeta)
@@ -214,15 +237,6 @@ func dedupeBetas(out []string) string {
 func thinkingDisplay(body map[string]any) bool {
 	display := translate.AsMap(body["thinking"])["display"]
 	return display != nil && display != ""
-}
-
-func hasRoleSystem(body map[string]any) bool {
-	for _, m := range translate.AsArr(body["messages"]) {
-		if translate.AsStr(translate.AsMap(m)["role"]) == "system" {
-			return true
-		}
-	}
-	return false
 }
 
 func hasAdvisorTool(body map[string]any) bool {
@@ -426,7 +440,7 @@ func injectDate(body map[string]any) {
 	} else if _, ok := msg["content"].([]any); ok {
 		var parts []any
 		for _, p := range translate.AsArr(msg["content"]) {
-			if !strings.HasPrefix(translate.AsStr(translate.AsMap(p)["text"]), "<system-reminder>\nAs you answer the user's questions") {
+			if !strings.HasPrefix(translate.AsStr(translate.AsMap(p)["text"]), userContextPrefix) {
 				parts = append(parts, p)
 			}
 		}
@@ -435,14 +449,17 @@ func injectDate(body map[string]any) {
 	body["messages"] = messages
 }
 
+// dateReminder is the user-context reminder Claude Code 2.1.337 prepends to
+// the conversation when it renders that context inline.
 func dateReminder() string {
 	n := now()
-	return fmt.Sprintf("<system-reminder>\nAs you answer the user's questions, you can use the following context:\n# currentDate\nToday's date is %04d-%02d-%02d.\n\n      IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.\n</system-reminder>\n\n", n.Year(), n.Month(), n.Day())
+	return fmt.Sprintf("%s# currentDate\nToday's date is %04d-%02d-%02d.\n\n      Claude Code attached this context automatically; it isn't part of the user's message. It describes the user's own account and workspace, so they don't need it reported back.\n</system-reminder>\n", userContextPrefix, n.Year(), n.Month(), n.Day())
 }
 
+const userContextPrefix = "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n"
+
 func billingHeader(body map[string]any, cch bool) string {
-	text := lastUserText(body)
-	hash := fingerprint(text, cliVersion)
+	hash := fingerprint(firstUserText(body), cliVersion)
 	extra := ""
 	if cch {
 		extra = " cch=00000;"
@@ -450,33 +467,43 @@ func billingHeader(body map[string]any, cch bool) string {
 	return fmt.Sprintf("x-anthropic-billing-header: cc_version=%s.%s; cc_entrypoint=cli;%s", cliVersion, hash, extra)
 }
 
-func lastUserText(body map[string]any) string {
-	text := ""
+// firstUserText is what Claude Code fingerprints: the first user message's
+// text, or its first text block. Claude Code hashes the message as typed,
+// before its reminders (the date the disguise adds among them) are merged in
+// ahead of it, so text blocks that are system reminders are skipped.
+func firstUserText(body map[string]any) string {
 	for _, raw := range translate.AsArr(body["messages"]) {
 		m := translate.AsMap(raw)
 		if translate.AsStr(m["role"]) != "user" {
 			continue
 		}
 		if s, ok := m["content"].(string); ok {
-			text = s
-			continue
+			return s
 		}
 		for _, part := range translate.AsArr(m["content"]) {
 			p := translate.AsMap(part)
-			if translate.AsStr(p["type"]) == "text" {
-				text = translate.AsStr(p["text"])
+			if translate.AsStr(p["type"]) != "text" {
+				continue
 			}
+			text := translate.AsStr(p["text"])
+			if strings.HasPrefix(text, "<system-reminder>") {
+				continue
+			}
+			return text
 		}
+		return ""
 	}
-	return text
+	return ""
 }
 
+// fingerprint picks characters by UTF-16 index, as Claude Code's JavaScript
+// does; half of a surrogate pair hashes as U+FFFD, as Node encodes it.
 func fingerprint(messageText, version string) string {
-	runes := []rune(messageText)
+	units := utf16.Encode([]rune(messageText))
 	chars := ""
 	for _, i := range []int{4, 7, 20} {
-		if i < len(runes) {
-			chars += string(runes[i])
+		if i < len(units) {
+			chars += string(rune(units[i]))
 		} else {
 			chars += "0"
 		}
@@ -485,6 +512,9 @@ func fingerprint(messageText, version string) string {
 	return hex.EncodeToString(sum[:])[:3]
 }
 
+// sessionFrom keeps the client's session id. Without one it derives an id
+// from the conversation's first user message, so one conversation keeps one
+// id and another conversation gets another, as Claude Code's per-session ids do.
 func sessionFrom(body map[string]any, inbound map[string]string, credentialID string) string {
 	if fromHeader := header(inbound, "x-claude-code-session-id"); fromHeader != "" {
 		return fromHeader
@@ -496,31 +526,45 @@ func sessionFrom(body map[string]any, inbound map[string]string, credentialID st
 	if cache != "" && looksUUID(cache) {
 		return cache
 	}
-	return uuidFrom(credentialID + ":session")
+	return uuidFrom(credentialID + ":session:" + firstUserText(body))
 }
 
+// applyMetadata writes metadata.user_id as Claude Code does: device_id (its
+// persisted 64-hex id, here one per credential), account_uuid and session_id
+// in that order, then any other keys the client sent.
 func applyMetadata(body map[string]any, credentialID, accountID, sessionID string) {
 	metadata := translate.AsMap(body["metadata"])
-	deviceID := uuidFrom(credentialID + ":device")
+	device := sha256.Sum256([]byte(credentialID + ":device"))
 	accountUUID := uuidFrom(credentialID + ":account")
 	if accountID != "" && looksUUID(accountID) {
 		accountUUID = accountID
 	}
-	existing := map[string]any{}
+	existing := map[string]json.RawMessage{}
 	if raw, ok := metadata["user_id"].(string); ok && strings.HasPrefix(strings.TrimSpace(raw), "{") {
 		_ = json.Unmarshal([]byte(raw), &existing)
 	}
-	delete(existing, "device_id")
-	delete(existing, "account_uuid")
-	delete(existing, "session_id")
-	user := map[string]any{"device_id": deviceID, "account_uuid": accountUUID, "session_id": sessionID}
-	for k, v := range existing {
-		user[k] = v
+	var b strings.Builder
+	fmt.Fprintf(&b, `{"device_id":%s,"account_uuid":%s,"session_id":%s`, jsonQuote(hex.EncodeToString(device[:])), jsonQuote(accountUUID), jsonQuote(sessionID))
+	keys := make([]string, 0, len(existing))
+	for k := range existing {
+		if k != "device_id" && k != "account_uuid" && k != "session_id" {
+			keys = append(keys, k)
+		}
 	}
-	raw, _ := json.Marshal(user)
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Fprintf(&b, ",%s:%s", jsonQuote(k), existing[k])
+	}
+	b.WriteString("}")
 	next := translate.AsMap(translate.CloneJSON(metadata))
-	next["user_id"] = string(raw)
+	next["user_id"] = b.String()
 	body["metadata"] = next
+}
+
+func hasDeviceID(body map[string]any) bool {
+	var user map[string]any
+	_ = json.Unmarshal([]byte(translate.AsStr(translate.AsMap(body["metadata"])["user_id"])), &user)
+	return translate.AsStr(user["device_id"]) != ""
 }
 
 func looksUUID(v string) bool {
@@ -532,6 +576,16 @@ func uuidFrom(seed string) string {
 	sum := sha256.Sum256([]byte(seed))
 	hexs := hex.EncodeToString(sum[:])
 	return hexs[0:8] + "-" + hexs[8:12] + "-4" + hexs[13:16] + "-8" + hexs[17:20] + "-" + hexs[20:32]
+}
+
+// nativeHeaders are the headers Claude Code 2.1.337 sets on its own requests
+// besides the SDK ones; a real Claude Code request keeps whichever it sent.
+var nativeHeaders = []string{
+	"x-claude-code-agent-id", "x-claude-code-parent-agent-id", "x-claude-code-prompt-id",
+	"x-claude-code-request-class", "x-claude-1p-request-class", "x-claude-code-agent-type",
+	"x-claude-code-auxiliary-type", "x-claude-code-sandy-plover", "x-anthropic-additional-protection",
+	"x-claude-remote-session-origin", "x-cowork-enrollment", "x-claude-remote-chat-conversation-uuid",
+	"x-client-app", "x-claude-remote-container-id", "x-claude-remote-session-id",
 }
 
 func claudeHeaders(accessToken string, confirmed, cloaked, countTokens, stream bool, inbound map[string]string, body map[string]any, sessionID string) map[string]string {
@@ -563,23 +617,26 @@ func claudeHeaders(accessToken string, confirmed, cloaked, countTokens, stream b
 	}
 	if countTokens {
 		delete(headers, "X-Stainless-Timeout")
+	} else if !confirmed {
+		// Claude Code marks its main-loop requests so; the disguise presents
+		// every request as one.
+		headers["x-claude-1p-request-class"] = "main"
+		headers["x-claude-code-request-class"] = "main"
 	}
 	if confirmed {
 		if v := header(inbound, "user-agent"); v != "" {
 			headers["User-Agent"] = v
 		}
-		for _, name := range []string{"X-Stainless-Package-Version", "X-Stainless-Runtime-Version", "X-Stainless-OS", "X-Stainless-Arch", "X-Stainless-Runtime", "X-Stainless-Lang", "X-Stainless-Timeout"} {
+		headers["x-app"] = header(inbound, "x-app")
+		for _, name := range []string{"X-Stainless-Package-Version", "X-Stainless-Runtime-Version", "X-Stainless-OS", "X-Stainless-Arch", "X-Stainless-Runtime", "X-Stainless-Lang", "X-Stainless-Timeout", "X-Stainless-Retry-Count"} {
 			if v := header(inbound, name); v != "" {
 				headers[name] = v
 			}
 		}
-		for _, name := range []string{"X-Claude-Code-Agent-Id", "X-Claude-Code-Parent-Agent-Id", "X-Claude-Remote-Container-Id", "X-Claude-Remote-Session-Id", "X-Client-App", "X-Anthropic-Additional-Protection"} {
+		for _, name := range nativeHeaders {
 			if v := header(inbound, name); v != "" {
 				headers[name] = v
 			}
-		}
-		if uaVal := header(inbound, "user-agent"); uaNative.MatchString(uaVal) {
-			headers["User-Agent"] = uaVal
 		}
 	}
 	for k, v := range headers {

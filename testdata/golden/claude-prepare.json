@@ -1,28 +1,44 @@
 {
   "headers": {
-    "Authorization": "Bearer sk-ant-oat-test",
-    "anthropic-version": "2023-06-01",
-    "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,thinking-token-count-2026-05-13,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,extended-cache-ttl-2025-04-11",
-    "anthropic-dangerous-direct-browser-access": "true",
-    "x-app": "cli",
-    "X-Stainless-Retry-Count": "0",
-    "X-Stainless-Runtime": "node",
-    "X-Stainless-Lang": "js",
-    "X-Stainless-Timeout": "600",
-    "X-Claude-Code-Session-Id": "f89213db-3e98-45a9-837c-7e0591cc41b3",
-    "Connection": "keep-alive",
     "Accept": "application/json",
     "Accept-Encoding": "gzip, deflate, br, zstd",
-    "User-Agent": "claude-cli/2.1.322 (external, cli)",
-    "X-Stainless-Package-Version": "0.128.0",
-    "X-Stainless-Runtime-Version": "v26.12.1",
+    "Authorization": "Bearer sk-ant-oat-test",
+    "Connection": "keep-alive",
+    "User-Agent": "claude-cli/2.1.337 (external, cli)",
+    "X-Claude-Code-Session-Id": "c7971406-62c7-411c-83aa-3b1f12766609",
+    "X-Stainless-Arch": "arm64",
+    "X-Stainless-Lang": "js",
     "X-Stainless-OS": "MacOS",
-    "X-Stainless-Arch": "arm64"
+    "X-Stainless-Package-Version": "0.128.0",
+    "X-Stainless-Retry-Count": "0",
+    "X-Stainless-Runtime": "node",
+    "X-Stainless-Runtime-Version": "v26.12.1",
+    "X-Stainless-Timeout": "600",
+    "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05,tool-provenance-2026-10-26,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24,extended-cache-ttl-2025-04-11",
+    "anthropic-dangerous-direct-browser-access": "true",
+    "anthropic-version": "2023-06-01",
+    "x-app": "cli",
+    "x-claude-1p-request-class": "main",
+    "x-claude-code-request-class": "main"
   },
   "reverse": {
     "mcp__outside_lounge__edge_lookup": "lookup"
   },
-  "system0Prefix": "x-anthropic-billing-header: cc_version=2.1.322; cc_entrypoint=cli; cch=8d0b6",
+  "system0": "x-anthropic-billing-header: cc_version=2.1.337.089; cc_entrypoint=cli; cch=9035c;",
   "system1": "You are Claude Code, Anthropic's official CLI for Claude.",
+  "userID": "{\"device_id\":\"85dbc28692347f0ac9daa8f9cb45cba33d421549ea3eab2f3a90afd882279b9f\",\"account_uuid\":\"2b0e256c-b516-497f-8778-05817b0900ec\",\"session_id\":\"c7971406-62c7-411c-83aa-3b1f12766609\"}",
+  "firstMessage": [
+    {
+      "text": "<system-reminder>\nAs you answer the user's questions, you can use the following context:\n# currentDate\nToday's date is 2026-12-06.\n\n      Claude Code attached this context automatically; it isn't part of the user's message. It describes the user's own account and workspace, so they don't need it reported back.\n</system-reminder>\n",
+      "type": "text"
+    },
+    {
+      "cache_control": {
+        "type": "ephemeral"
+      },
+      "text": "hi",
+      "type": "text"
+    }
+  ],
   "toolName": "mcp__outside_lounge__edge_lookup"
 }

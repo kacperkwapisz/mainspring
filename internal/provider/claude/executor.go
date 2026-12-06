@@ -13,10 +13,20 @@ import (
 	"github.com/kacperkwapisz/mainspring/internal/translate"
 )
 
+const api = "https://api.anthropic.com"
+
+// refreshScope is what Claude Code 2.1.337 asks for when it refreshes a
+// subscription login. Logins from before user:plugins existed may be refused
+// it (invalid_scope); Claude Code then refreshes with the scopes the login
+// holds, which for Mainspring's older logins is legacyRefreshScope.
 const (
-	api      = "https://api.anthropic.com"
+	refreshScope       = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins"
+	legacyRefreshScope = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
+)
+
+var (
 	tokenURL = "https://platform.claude.com/v1/oauth/token"
-	scope    = "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
+	oauthDo  = provider.ClaudeOAuthDo
 )
 
 type Executor struct{ ClientID string }
@@ -60,21 +70,15 @@ func (e Executor) Refresh(ctx context.Context, credential domain.Credential) (do
 	if credential.Tokens.RefreshToken == "" {
 		return credential, nil
 	}
-	payload, _ := json.Marshal(map[string]string{
-		"client_id": e.ClientID, "grant_type": "refresh_token", "refresh_token": credential.Tokens.RefreshToken, "scope": scope,
-	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, bytes.NewReader(payload))
+	status, raw, err := e.refresh(ctx, credential.Tokens.RefreshToken, refreshScope)
+	if err == nil && status == http.StatusBadRequest && oauthErrorCode(raw) == "invalid_scope" {
+		status, raw, err = e.refresh(ctx, credential.Tokens.RefreshToken, legacyRefreshScope)
+	}
 	if err != nil {
 		return credential, err
 	}
-	res, err := provider.ClaudeOAuthDo(req)
-	if err != nil {
-		return credential, err
-	}
-	defer res.Body.Close()
-	raw, _ := io.ReadAll(res.Body)
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return credential, &provider.RefreshError{Provider: domain.ProviderClaude, Status: res.StatusCode}
+	if status < 200 || status >= 300 {
+		return credential, &provider.RefreshError{Provider: domain.ProviderClaude, Status: status}
 	}
 	var jsonMap map[string]any
 	_ = json.Unmarshal(raw, &jsonMap)
@@ -88,6 +92,34 @@ func (e Executor) Refresh(ctx context.Context, credential domain.Credential) (do
 	}
 	credential.UpdatedAt = time.Now().UnixMilli()
 	return credential, nil
+}
+
+func (e Executor) refresh(ctx context.Context, refreshToken, scope string) (int, []byte, error) {
+	payload, _ := json.Marshal(map[string]string{
+		"client_id": e.ClientID, "grant_type": "refresh_token", "refresh_token": refreshToken, "scope": scope,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, err
+	}
+	res, err := oauthDo(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	return res.StatusCode, raw, nil
+}
+
+// oauthErrorCode reads the error code of an OAuth error response, given as
+// {"error":"invalid_scope"} or {"error":{"type":"invalid_scope"}}.
+func oauthErrorCode(raw []byte) string {
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	if s := translate.AsStr(body["error"]); s != "" {
+		return s
+	}
+	return translate.AsStr(translate.AsMap(body["error"])["type"])
 }
 
 func wrap(res *http.Response, stream bool, reverse map[string]string) (provider.ExecuteResult, error) {
