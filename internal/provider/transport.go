@@ -197,7 +197,10 @@ func claudeOAuthTLSConfig(host string) *utls.Config {
 	}
 }
 
-// ClaudeInferenceHelloSpec is Claude Code 2.1.220's Node/OpenSSL inference-plane ClientHello.
+// ClaudeInferenceHelloSpec is the ClientHello Claude Code 2.1.337 (Bun 1.4.6,
+// BoringSSL) sends from fetch, which carries /v1/messages. It offers
+// X25519MLKEM768 first with key shares for it and X25519; the two X25519 keys
+// are independent, as in BoringSSL. No GREASE, no extension shuffling.
 func ClaudeInferenceHelloSpec() *utls.ClientHelloSpec {
 	return &utls.ClientHelloSpec{
 		CipherSuites: []uint16{
@@ -224,7 +227,7 @@ func ClaudeInferenceHelloSpec() *utls.ClientHelloSpec {
 			&utls.SNIExtension{},
 			&utls.ExtendedMasterSecretExtension{},
 			&utls.RenegotiationInfoExtension{Renegotiation: utls.RenegotiateOnceAsClient},
-			&utls.SupportedCurvesExtension{Curves: []utls.CurveID{utls.X25519, utls.CurveP256, utls.CurveP384}},
+			&utls.SupportedCurvesExtension{Curves: []utls.CurveID{utls.X25519MLKEM768, utls.X25519, utls.CurveP256, utls.CurveP384}},
 			&utls.SupportedPointsExtension{SupportedPoints: []byte{0}},
 			&utls.SessionTicketExtension{},
 			&utls.ALPNExtension{AlpnProtocols: []string{"http/1.1"}},
@@ -238,19 +241,26 @@ func ClaudeInferenceHelloSpec() *utls.ClientHelloSpec {
 				utls.PKCS1WithSHA384,
 				utls.PSSWithSHA512,
 				utls.PKCS1WithSHA512,
+				utls.Ed25519,
+				utls.ECDSAWithP521AndSHA512,
 				utls.PKCS1WithSHA1,
 			}},
 			&utls.SCTExtension{},
-			&utls.KeyShareExtension{KeyShares: []utls.KeyShare{{Group: utls.X25519}}},
+			&utls.KeyShareExtension{KeyShares: []utls.KeyShare{{Group: utls.X25519MLKEM768}, {Group: utls.X25519}}},
 			&utls.PSKKeyExchangeModesExtension{Modes: []uint8{utls.PskModeDHE}},
 			&utls.SupportedVersionsExtension{Versions: []uint16{utls.VersionTLS13, utls.VersionTLS12}},
+			// BoringSSL pads only hellos of 256 to 511 bytes; with the ML-KEM share
+			// this one is over 1400, so it writes nothing.
 			&utls.UtlsPaddingExtension{GetPaddingLen: utls.BoringPaddingStyle},
 			&utls.UtlsPreSharedKeyExtension{},
 		},
 	}
 }
 
-// ClaudeOAuthHelloSpec is Claude Code 2.1.220's Axios OAuth control-plane ClientHello (no ALPN).
+// ClaudeOAuthHelloSpec is the ClientHello Claude Code 2.1.337 sends from Axios
+// (Bun's node:https), which carries the platform.claude.com token refresh. It
+// differs from the fetch hello: no ALPN, status_request or SCT, and Node's
+// default cipher order (18 suites, with ECDHE-RSA-AES128-SHA256).
 func ClaudeOAuthHelloSpec() *utls.ClientHelloSpec {
 	return &utls.ClientHelloSpec{
 		TLSVersMin:         utls.VersionTLS12,
@@ -260,10 +270,11 @@ func ClaudeOAuthHelloSpec() *utls.ClientHelloSpec {
 			utls.TLS_AES_128_GCM_SHA256,
 			utls.TLS_AES_256_GCM_SHA384,
 			utls.TLS_CHACHA20_POLY1305_SHA256,
-			utls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
 			utls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-			utls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			utls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
 			utls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+			utls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			utls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256,
 			utls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
 			utls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
 			utls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA,
@@ -279,7 +290,7 @@ func ClaudeOAuthHelloSpec() *utls.ClientHelloSpec {
 			&utls.SNIExtension{},
 			&utls.ExtendedMasterSecretExtension{},
 			&utls.RenegotiationInfoExtension{Renegotiation: utls.RenegotiateOnceAsClient},
-			&utls.SupportedCurvesExtension{Curves: []utls.CurveID{utls.X25519, utls.CurveP256, utls.CurveP384}},
+			&utls.SupportedCurvesExtension{Curves: []utls.CurveID{utls.X25519MLKEM768, utls.X25519, utls.CurveP256, utls.CurveP384}},
 			&utls.SupportedPointsExtension{SupportedPoints: []byte{0}},
 			&utls.SessionTicketExtension{},
 			&utls.SignatureAlgorithmsExtension{SupportedSignatureAlgorithms: []utls.SignatureScheme{
@@ -291,9 +302,11 @@ func ClaudeOAuthHelloSpec() *utls.ClientHelloSpec {
 				utls.PKCS1WithSHA384,
 				utls.PSSWithSHA512,
 				utls.PKCS1WithSHA512,
+				utls.Ed25519,
+				utls.ECDSAWithP521AndSHA512,
 				utls.PKCS1WithSHA1,
 			}},
-			&utls.KeyShareExtension{KeyShares: []utls.KeyShare{{Group: utls.X25519}}},
+			&utls.KeyShareExtension{KeyShares: []utls.KeyShare{{Group: utls.X25519MLKEM768}, {Group: utls.X25519}}},
 			&utls.PSKKeyExchangeModesExtension{Modes: []uint8{utls.PskModeDHE}},
 			&utls.SupportedVersionsExtension{Versions: []uint16{utls.VersionTLS13, utls.VersionTLS12}},
 			&utls.UtlsPreSharedKeyExtension{},
