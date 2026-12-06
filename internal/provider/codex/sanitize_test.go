@@ -19,9 +19,14 @@ func TestSanitizeCodexBody(t *testing.T) {
 	if out["stream"] != true {
 		t.Fatalf("stream %v", out["stream"])
 	}
-	out = SanitizeBody(map[string]any{"max_output_tokens": 16.0, "temperature": 0.2}, nil)
-	if _, ok := out["max_output_tokens"]; ok {
-		t.Fatal("max_output_tokens")
+	out = SanitizeBody(map[string]any{"max_output_tokens": 16.0, "max_tokens": 16.0, "temperature": 0.2, "top_p": 0.9}, nil)
+	for _, key := range []string{"max_tokens", "top_p"} {
+		if _, ok := out[key]; ok {
+			t.Fatal(key)
+		}
+	}
+	if out["max_output_tokens"] != 16.0 {
+		t.Fatalf("max_output_tokens %v", out["max_output_tokens"])
 	}
 	if _, ok := out["temperature"]; ok {
 		t.Fatal("temperature")
@@ -56,6 +61,20 @@ func TestCodexUpstreamHeaders(t *testing.T) {
 	}
 }
 
+func TestForwardsCodexExcludeHeaders(t *testing.T) {
+	h := UpstreamHeaders("tok", "acct", map[string]string{
+		"x-codex-exclude":               "tools,usage.attribution",
+		"X-Codex-Exclude-Stream-Fields": "delta.sequence_number,reasoning.added.encrypted_content",
+	}, true, "")
+	if h["X-Codex-Exclude"] != "tools,usage.attribution" || h["X-Codex-Exclude-Stream-Fields"] != "delta.sequence_number,reasoning.added.encrypted_content" {
+		t.Fatalf("%v", h)
+	}
+	none := UpstreamHeaders("tok", "acct", nil, true, "")
+	if _, ok := none["X-Codex-Exclude"]; ok {
+		t.Fatalf("must not invent exclusions: %v", none)
+	}
+}
+
 func TestSanitizeCompactBody(t *testing.T) {
 	out := SanitizeCompactBody(map[string]any{"instructions": nil}, nil)
 	if out["stream"] != false || out["store"] != false {
@@ -83,8 +102,8 @@ func TestChatgptAccountIDFromAccessJWT(t *testing.T) {
 }
 
 func TestRealCodexKeepsItsUserAgent(t *testing.T) {
-	h := UpstreamHeaders("tok", "acct", map[string]string{"User-Agent": "codex_cli_rs/0.160.0 (Mac OS 26.5.2; arm64)", "originator": "codex_cli_rs"}, true, "")
-	if h["User-Agent"] != "codex_cli_rs/0.160.0 (Mac OS 26.5.2; arm64)" || h["Originator"] != "codex_cli_rs" {
+	h := UpstreamHeaders("tok", "acct", map[string]string{"User-Agent": "codex_cli_rs/0.174.0 (Mac OS 26.5.2; arm64)", "originator": "codex_cli_rs"}, true, "")
+	if h["User-Agent"] != "codex_cli_rs/0.174.0 (Mac OS 26.5.2; arm64)" || h["Originator"] != "codex_cli_rs" {
 		t.Fatalf("%v", h)
 	}
 	if other := UpstreamHeaders("tok", "acct", map[string]string{"User-Agent": "curl/8"}, true, ""); other["User-Agent"] != UserAgent {

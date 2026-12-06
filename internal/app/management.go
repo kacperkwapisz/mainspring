@@ -16,8 +16,9 @@ import (
 )
 
 // The management API speaks the subset of CLIProxyAPI's /v0/management that
-// usage dashboards such as T3 Code read: the account list, a pass-through for
-// the providers' usage endpoints, and clearing a cooldown. It is off until a
+// usage dashboards such as T3 Code read: the account list, the models an
+// account serves, a pass-through for the providers' usage endpoints, and
+// clearing a cooldown. It is off until a
 // management key exists, and api-call only reaches the usage URLs below, so
 // the key can read limits but can never spend an account's tokens elsewhere.
 var managementURLs = map[string]domain.ProviderID{
@@ -26,6 +27,35 @@ var managementURLs = map[string]domain.ProviderID{
 	"POST https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume": domain.ProviderCodex,
 	"GET https://api.anthropic.com/api/oauth/usage":                              domain.ProviderClaude,
 	"GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1":   domain.ProviderClaude,
+	"GET https://cli-chat-proxy.grok.com/v1/billing?format=credits":              domain.ProviderGrok,
+}
+
+// managementProvider is the provider name dashboards read in auth-files; they
+// follow CLIProxyAPI, which calls Grok's login "xai".
+func managementProvider(p domain.ProviderID) string {
+	if p == domain.ProviderGrok {
+		return "xai"
+	}
+	return string(p)
+}
+
+// accountModelList is what one account serves, as /v1/models builds it: the
+// provider's live list when it has one, else its catalog. An account out of
+// rotation serves nothing; one that needs sign-in can't be asked live.
+func accountModelList(ctx context.Context, hub *proxy.Hub, c domain.Credential) []domain.ModelInfo {
+	ex := hub.Executors[c.Provider]
+	st := hub.Router.Get(c.ID)
+	if ex == nil || st.Benched {
+		return nil
+	}
+	if live, ok := ex.(interface {
+		ModelsFor(context.Context, domain.Credential) []domain.ModelInfo
+	}); ok && !st.NeedsSignIn {
+		if list := live.ModelsFor(ctx, c); len(list) > 0 {
+			return list
+		}
+	}
+	return ex.Models()
 }
 
 // claudeClaimURL is where a Claude limit reset is spent; the path names the
@@ -74,13 +104,13 @@ func registerManagement(mux *httpx.Mux, hub *proxy.Hub) {
 		creds, _ := hub.Vault.List()
 		files := []map[string]any{}
 		for _, c := range creds {
-			if c.Provider != domain.ProviderClaude && c.Provider != domain.ProviderCodex {
+			if c.Provider != domain.ProviderClaude && c.Provider != domain.ProviderCodex && c.Provider != domain.ProviderGrok {
 				continue
 			}
 			st := hub.Router.Get(c.ID)
 			f := map[string]any{
 				"id": c.ID, "auth_index": c.ID, "name": c.Label, "label": c.Label,
-				"type": string(c.Provider), "provider": string(c.Provider),
+				"type": managementProvider(c.Provider), "provider": managementProvider(c.Provider),
 				"email": c.Tokens.Email, "disabled": st.Benched,
 				"status": "active",
 			}
@@ -98,6 +128,42 @@ func registerManagement(mux *httpx.Mux, hub *proxy.Hub) {
 			files = append(files, f)
 		}
 		httpx.JSON(w, 200, map[string]any{"files": files, "observed_at": time.Now().UTC().Format(time.RFC3339)})
+	}))
+	// T3 Code asks which models an account serves, by the id auth-files gave it.
+	mux.Handle(http.MethodGet, "/v0/management/auth-files/models", guard(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimSpace(r.URL.Query().Get("name"))
+		if name == "" {
+			httpx.JSON(w, 400, map[string]any{"error": "name is required"})
+			return
+		}
+		c, _ := hub.Vault.Get(name)
+		if c == nil {
+			creds, _ := hub.Vault.List()
+			for i := range creds {
+				if creds[i].Label == name {
+					c = &creds[i]
+					break
+				}
+			}
+		}
+		if c == nil {
+			httpx.JSON(w, 404, map[string]any{"error": "auth not found"})
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		models := []map[string]any{}
+		for _, m := range accountModelList(ctx, hub, *c) {
+			entry := map[string]any{"id": m.ID, "type": managementProvider(c.Provider)}
+			if m.DisplayName != "" {
+				entry["display_name"] = m.DisplayName
+			}
+			if m.OwnedBy != "" {
+				entry["owned_by"] = m.OwnedBy
+			}
+			models = append(models, entry)
+		}
+		httpx.JSON(w, 200, map[string]any{"models": models})
 	}))
 	mux.Handle(http.MethodPost, "/v0/management/api-call", guard(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := httpx.ParseBody(r)
