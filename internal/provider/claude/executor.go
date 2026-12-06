@@ -44,6 +44,15 @@ func (e Executor) Execute(ctx context.Context, credential domain.Credential, bod
 			return e.Execute(ctx, credential, body, opts)
 		}
 	}
+	// Advisor results are tied to the account that produced them, so a session
+	// that moved accounts is refused. Send it again once without them. Claude
+	// Code does this itself, and can leave them out of later turns once it
+	// knows, so its requests pass through as sent.
+	if err == nil && !result.OK && result.Status == 400 && refusesAdvisorResults(result.Body) && !detectNative(opts.InboundHeaders, body, opts.CountTokens) {
+		if stripped, found := withoutAdvisorBlocks(body); found {
+			return e.Execute(ctx, credential, stripped, opts)
+		}
+	}
 	return result, err
 }
 

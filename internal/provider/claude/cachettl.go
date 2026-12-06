@@ -9,6 +9,10 @@ import "github.com/kacperkwapisz/mainspring/internal/translate"
 //
 // A body that already names a TTL anywhere is left as it is: the client chose,
 // and Claude refuses a one-hour breakpoint after a five-minute one.
+//
+// The top-level cache_control (automatic caching) counts too: Claude puts it on
+// the last cacheable block and refuses it when that block's own breakpoint has
+// another TTL.
 func setCacheTTL(body map[string]any, ttl string) {
 	var marks []map[string]any
 	explicit := false
@@ -38,6 +42,7 @@ func setCacheTTL(body map[string]any, ttl string) {
 			visit(c)
 		}
 	}
+	visit(body)
 	if explicit {
 		return
 	}
@@ -64,33 +69,64 @@ func markClientBreakpoints(body map[string]any) {
 	})
 }
 
-// capBreakpoints makes room for the breakpoints the disguise added to a
-// request that isn't recognised as Claude Code. Claude takes at most four, and
-// a client like Claude Code already uses all four, so Claude would refuse the
-// disguised request with "A maximum of 4 blocks with cache_control may be
-// provided". It drops only as many of the client's breakpoints as the
-// disguise added; a client that sends more than four itself gets Claude's
-// error, as it would without Mainspring.
+// capBreakpoints fits the breakpoints the disguise added into a request that
+// isn't recognised as Claude Code.
+//
+// Claude takes at most four, and a client like Claude Code already uses all
+// four, so Claude would refuse the disguised request with "A maximum of 4
+// blocks with cache_control may be provided". It drops only as many of the
+// client's breakpoints as the disguise added; a client that sends more than
+// four itself gets Claude's error, as it would without Mainspring.
 //
 // Breakpoints are read in the order Claude caches them (tools, system,
-// messages). The client's first and last breakpoints stay, the start of the
-// prompt and the conversation so far, and the ones in between go: their
-// prefix is covered by the next breakpoint kept.
+// messages), with the top-level one last: Claude counts it as one of the four
+// and puts it on the last cacheable block. The client's first and last
+// breakpoints stay, the start of the prompt and the conversation so far, and
+// the ones in between go: their prefix is covered by the next breakpoint kept.
+//
+// Claude also refuses a one-hour breakpoint after a five-minute one, so each
+// of the disguise's breakpoints takes the TTL of the client's next one.
 func capBreakpoints(body map[string]any) {
-	var client []map[string]any
-	total := 0
+	type mark struct {
+		holder map[string]any
+		client bool
+	}
+	var marks []mark
 	eachBlock(body, func(b map[string]any) {
 		_, tagged := b[clientBreakpoint]
 		delete(b, clientBreakpoint)
-		if _, has := b["cache_control"]; !has {
-			return
-		}
-		total++
-		if tagged {
-			client = append(client, b)
+		if _, has := b["cache_control"]; has {
+			marks = append(marks, mark{b, tagged})
 		}
 	})
-	drop := min(total-maxBreakpoints, total-len(client))
+	if _, has := body["cache_control"]; has {
+		marks = append(marks, mark{body, true})
+	}
+
+	var next map[string]any
+	for i := len(marks) - 1; i >= 0; i-- {
+		cc, ok := marks[i].holder["cache_control"].(map[string]any)
+		if !ok {
+			continue
+		}
+		if marks[i].client {
+			next = cc
+		} else if next != nil {
+			if ttl, has := next["ttl"]; has {
+				cc["ttl"] = ttl
+			} else {
+				delete(cc, "ttl")
+			}
+		}
+	}
+
+	var client []map[string]any
+	for _, m := range marks {
+		if m.client {
+			client = append(client, m.holder)
+		}
+	}
+	drop := min(len(marks)-maxBreakpoints, len(marks)-len(client))
 	if drop <= 0 {
 		return
 	}
