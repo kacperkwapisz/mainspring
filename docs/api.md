@@ -198,7 +198,8 @@ A small management API for usage dashboards such as T3 Code. It's off until you 
 
 | Endpoint | Does |
 |---|---|
-| `GET /v0/management/auth-files` | Lists the accounts with their limits |
+| `GET /v0/management/auth-files` | Lists the Claude, Codex and Grok accounts. Grok's `provider` is `xai`, the name CLIProxyAPI gives it |
+| `GET /v0/management/auth-files/models?name=<id>` | Lists the models one account serves, as `{"models": [{"id", "display_name", "owned_by", "type"}]}`. `name` is the account's `id` from `auth-files` (its label works too). Accounts with a live model list answer with it, others with the provider's catalog, and an account out of rotation gets an empty list. An unknown `name` gets `404` |
 | `POST /v0/management/api-call` | Calls a provider's usage endpoint as one account. Body: `auth_index`, `method`, `url`, optional `header` and `data` |
 | `POST /v0/management/reset-quota` | Clears an account's cooldown. Body: `auth_index` |
 
@@ -210,6 +211,7 @@ A small management API for usage dashboards such as T3 Code. It's off until you 
 - `POST https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume`, which spends one of the account's Codex reset credits
 - `GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1`, which lists the account's Claude limit resets in its `cedar_ember` field
 - `POST https://api.anthropic.com/api/organizations/<organization id>/reset_rate_limits`, which spends one of the account's Claude limit resets
+- `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`, which reads a Grok account's credit usage. Only Grok accounts reach it
 
 ## GET /health
 

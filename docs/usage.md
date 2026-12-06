@@ -8,7 +8,7 @@ The panel shows every account's limits. Three ways show them elsewhere, each wit
 | Way | Credential | Shows |
 |---|---|---|
 | [pi extension](#pi) | An `sk-ms-` key | Every provider |
-| [T3 Code](#t3-code) | The management key | Claude and Codex accounts |
+| [T3 Code](#t3-code) | The management key | Claude, Codex and Grok accounts |
 | [`/v1/pool` and response headers](#your-own-tools) | An `sk-ms-` key | Every provider |
 
 The `sk-ms-` ways need **Share pool with keys** on, under **Settings → Keys**. It's on by default.
@@ -25,7 +25,7 @@ T3 Code reads limits from hubs that speak CLIProxyAPI's management API, which Ma
 2. In T3 Code, open **Settings → Providers → Usage providers** and choose **Add hub**.
 3. Pick **CLI Proxy**, enter Mainspring's address without a path, like `https://mainspring.your-tailnet.ts.net`, and paste the management key.
 
-The accounts then show under **Usage → Limits**. Only Claude and Codex accounts appear, because T3 Code reads their providers' own usage formats.
+The accounts then show under **Usage → Limits**, each with the models it serves. Only Claude, Codex and Grok accounts appear, because T3 Code reads those providers' own usage formats. Cursor, OpenCode and OpenAI-compatible accounts don't.
 
 The management key can read limits, clear an account's cooldown and spend one of an account's [resets](routing.md#resets). It can't send prompts. **Replace key** under **Settings → Usage hub** stops the old one working.
 
