@@ -146,7 +146,7 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 			lastHop = hop
 			continue
 		}
-		candidates, backAt := router.Order(hop.Provider, all, sessionKey)
+		candidates, backAt := router.OrderFor(hop.Provider, all, sessionKey, hop.Model)
 		if len(candidates) == 0 {
 			tr.Add("%s: every account is resting", hop.Provider)
 			if restingUntil == 0 || (backAt > 0 && backAt < restingUntil) {
@@ -195,7 +195,7 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 					signInRejected(hub, cred, err)
 				}
 			}
-			observe(hub, cred, result)
+			observeModel(hub, cred, hop.Model, result)
 			if !result.OK {
 				last, lastHop = result, hop
 				moreCreds := result.Retryable && i < len(candidates)-1 && !firstByte
@@ -221,7 +221,7 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 				Client: client, Model: hop.Model, Transport: transport, MovedFrom: movedFrom,
 			}
 			if movedFrom != "" {
-				touch.MovedReason = movedReason(hub, movedFrom)
+				touch.MovedReason = movedReason(hub, movedFrom, hop.Model)
 			}
 			passthrough := accountHeaders(hub, passthroughHeaders(result.Header), hop.Provider, cred, movedFrom, touch.MovedReason)
 			if req.Stream && result.Stream != nil {

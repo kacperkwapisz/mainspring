@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -232,5 +233,139 @@ func TestKeepaliveRefreshesAheadOfTheNextRun(t *testing.T) {
 	n, err := KeepaliveCredentials(context.Background(), hub)
 	if err != nil || n != 1 || refreshed != 1 {
 		t.Fatalf("n=%d refreshed=%d err=%v", n, refreshed, err)
+	}
+}
+
+// modelExec is a Claude executor that answers by the model the request names.
+type modelExec struct {
+	fakeExec
+	answer func(c domain.Credential, model string) provider.ExecuteResult
+}
+
+func (m modelExec) Execute(_ context.Context, c domain.Credential, body any, _ provider.ExecuteOptions) (provider.ExecuteResult, error) {
+	model, _ := body.(map[string]any)["model"].(string)
+	return m.answer(c, model), nil
+}
+
+// fableRejected429 is the 429 from CLIProxyAPI #7197: the weekly Fable window
+// is spent, the account's weekly window is allowed and no 5h headers came.
+func fableRejected429(weeklyReset int64) provider.ExecuteResult {
+	h := http.Header{}
+	reset := strconv.FormatInt(weeklyReset, 10)
+	for k, v := range map[string]string{
+		"Retry-After": "546534", "X-Should-Retry": "true",
+		"Anthropic-Ratelimit-Unified-Status":                    "rejected",
+		"Anthropic-Ratelimit-Unified-Representative-Claim":      "seven_day_overage_included",
+		"Anthropic-Ratelimit-Unified-7d-Status":                 "allowed",
+		"Anthropic-Ratelimit-Unified-7d-Utilization":            "0.62",
+		"Anthropic-Ratelimit-Unified-7d-Reset":                  reset,
+		"Anthropic-Ratelimit-Unified-7d_oi-Status":              "rejected",
+		"Anthropic-Ratelimit-Unified-7d_oi-Utilization":         "1.0",
+		"Anthropic-Ratelimit-Unified-7d_oi-Surpassed-Threshold": "1.0",
+		"Anthropic-Ratelimit-Unified-7d_oi-Reset":               reset,
+		"Anthropic-Ratelimit-Unified-Overage-Status":            "rejected",
+		"Anthropic-Ratelimit-Unified-Overage-Disabled-Reason":   "out_of_credits",
+		"Anthropic-Ratelimit-Unified-Fallback-Percentage":       "0.5",
+		"Anthropic-Ratelimit-Unified-Reset":                     reset,
+	} {
+		h.Set(k, v)
+	}
+	return provider.ExecuteResult{OK: false, Status: 429, Retryable: true, Header: h, Message: "This request would exceed your account's rate limit. Please try again later."}
+}
+
+func callModel(t *testing.T, hub *Hub, model string, headers map[string]string) Result {
+	t.Helper()
+	created, err := hub.Keys.Create("t"+strconv.FormatInt(time.Now().UnixNano(), 36), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _ := hub.Keys.Verify(created.Secret)
+	res, err := Proxy(context.Background(), hub, Request{
+		Inbound: domain.InboundClaudeMessages,
+		Body:    map[string]any{"model": model, "max_tokens": 16.0, "messages": []any{map[string]any{"role": "user", "content": "hi"}}},
+		Key:     *key, InboundHeaders: headers,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestFableOnlyLimitRestsFableNotTheAccount(t *testing.T) {
+	weekly := time.Now().Add(6 * 24 * time.Hour).Unix()
+	type try struct{ cred, model string }
+	var seen []try
+	fableOutOn := map[string]bool{"a": true}
+	hub, d := testHub(t, map[domain.ProviderID]provider.Executor{domain.ProviderClaude: modelExec{
+		fakeExec: fakeExec{id: domain.ProviderClaude, format: domain.FormatClaude},
+		answer: func(c domain.Credential, model string) provider.ExecuteResult {
+			seen = append(seen, try{c.ID, model})
+			if strings.HasPrefix(model, "claude-fable") && fableOutOn[c.ID] {
+				return fableRejected429(weekly)
+			}
+			return okClaude()
+		},
+	}})
+	defer d.Close()
+	save(hub, "a")
+	save(hub, "b")
+	sess := map[string]string{"X-Claude-Code-Session-Id": "s-fable"}
+	hub.Router.Bind(domain.ProviderClaude, "claude:s-fable", "a")
+
+	if res := callModel(t, hub, "claude-fable-5-2", sess); !res.OK {
+		t.Fatalf("fable should move to b: %+v", res)
+	}
+	if len(seen) != 2 || seen[0] != (try{"a", "claude-fable-5-2"}) || seen[1].cred != "b" {
+		t.Fatalf("tries %v", seen)
+	}
+	st := hub.Router.Get("a")
+	if st.Cooling(time.Now().UnixMilli()) || !st.Usable(time.Now().UnixMilli()) {
+		t.Fatalf("a must not rest as a whole: %+v", st)
+	}
+	if got := st.ModelCoolUntil("claude-fable-5-2", time.Now().UnixMilli()); got != weekly*1000 {
+		t.Fatalf("fable rests until %d, want %d", got, weekly*1000)
+	}
+
+	seen = nil
+	hub.Router.Bind(domain.ProviderClaude, "claude:s-opus", "a")
+	if res := callModel(t, hub, "claude-opus-4-7", map[string]string{"X-Claude-Code-Session-Id": "s-opus"}); !res.OK {
+		t.Fatalf("%+v", res)
+	}
+	if len(seen) != 1 || seen[0] != (try{"a", "claude-opus-4-7"}) {
+		t.Fatalf("opus must still go to a: %v", seen)
+	}
+
+	seen = nil
+	hub.Router.Bind(domain.ProviderClaude, "claude:s-fable2", "a")
+	if res := callModel(t, hub, "claude-fable-5-2", map[string]string{"X-Claude-Code-Session-Id": "s-fable2"}); !res.OK {
+		t.Fatalf("%+v", res)
+	}
+	if len(seen) != 1 || seen[0].cred != "b" {
+		t.Fatalf("fable must skip a without asking it again: %v", seen)
+	}
+
+	events, _ := hub.Activity.Since(0, 10)
+	if len(events) == 0 || events[0].Kind != store.ActivityLimit || events[0].Data["model"] != "claude-fable-5-2" || events[0].Data["window"] != "7-day Fable" {
+		t.Fatalf("activity %+v", events)
+	}
+
+	// Once b is out of Fable too, Fable gets a 429 with Retry-After, and Opus still works.
+	fableOutOn["b"] = true
+	seen = nil
+	res := callModel(t, hub, "claude-fable-5-2", nil)
+	if res.OK || res.Status != 429 {
+		t.Fatalf("%+v", res)
+	}
+	seen = nil
+	res = callModel(t, hub, "claude-fable-5-2", nil)
+	if res.OK || res.Status != 429 || len(seen) != 0 {
+		t.Fatalf("every account rests for fable: %+v tries %v", res, seen)
+	}
+	ra, _ := strconv.ParseInt(res.Header.Get("Retry-After"), 10, 64)
+	if want := weekly - time.Now().Unix(); ra < want-5 || ra > want+5 {
+		t.Fatalf("retry-after %d, want about %d", ra, want)
+	}
+	if res := callModel(t, hub, "claude-opus-4-7", nil); !res.OK {
+		t.Fatalf("opus must still be served: %+v", res)
 	}
 }

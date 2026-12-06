@@ -2,11 +2,14 @@ package proxy
 
 import (
 	"context"
+	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/kacperkwapisz/mainspring/internal/domain"
 	"github.com/kacperkwapisz/mainspring/internal/live"
+	"github.com/kacperkwapisz/mainspring/internal/provider/claude"
 	"github.com/kacperkwapisz/mainspring/internal/route"
 	"github.com/kacperkwapisz/mainspring/internal/store"
 	"github.com/kacperkwapisz/mainspring/internal/sub"
@@ -119,5 +122,65 @@ func TestUsage429BacksOffInsteadOfRetryingEveryPoll(t *testing.T) {
 	PollUsage(context.Background(), hub, 0)
 	if snap := CheckUsage(context.Background(), hub, c); snap.RetryAt == 0 || calls != 1 {
 		t.Fatalf("the endpoint was asked again during the back-off: %d calls", calls)
+	}
+}
+
+func TestClaudeUsageWindowsShareIDsWithHeaders(t *testing.T) {
+	g := map[string]any{
+		"five_hour":                  map[string]any{"utilization": 10.0, "resets_at": "2026-09-01T00:00:00Z"},
+		"seven_day":                  map[string]any{"utilization": 20.0, "resets_at": "2026-09-06T00:00:00Z"},
+		"seven_day_overage_included": map[string]any{"utilization": 100.0, "resets_at": "2026-09-06T00:00:00Z"},
+		"seven_day_opus":             map[string]any{"utilization": 30.0, "resets_at": "2026-09-06T00:00:00Z"},
+		"promo_credits": []any{map[string]any{
+			"program_id": "p1", "label": "Promo credit", "utilization": 100.0, "resets_at": "2026-09-30T00:00:00Z", "limit_dollars": 5.0, "used_dollars": 5.0,
+		}},
+	}
+	ws := UsageWindows(domain.ProviderClaude, claude.ParseSub(g, nil).Windows)
+	byID := map[string]route.Window{}
+	for _, w := range ws {
+		byID[w.ID] = w
+	}
+	reset := time.Now().Add(6 * 24 * time.Hour).Unix()
+	headers := http.Header{}
+	headers.Set("anthropic-ratelimit-unified-status", "allowed")
+	for _, key := range []string{"5h", "7d", "7d_oi"} {
+		headers.Set("anthropic-ratelimit-unified-"+key+"-utilization", "0.5")
+		headers.Set("anthropic-ratelimit-unified-"+key+"-reset", strconv.FormatInt(reset, 10))
+	}
+	for _, hw := range route.ClaudeWindows(headers) {
+		uw, ok := byID[hw.ID]
+		if !ok || uw.Label != hw.Label || uw.Scoped != hw.Scoped || uw.PeriodMS != hw.PeriodMS {
+			t.Fatalf("header window %+v has no usage twin: %+v", hw, ws)
+		}
+	}
+	if oi := byID["claude-7d_oi"]; !oi.Scoped || !oi.Rejected {
+		t.Fatalf("spent Fable week %+v", oi)
+	}
+	if !byID["claude-usage-seven-day-opus"].Scoped || byID["claude-5h"].Scoped || byID["claude-7d"].Scoped {
+		t.Fatalf("scoped flags %+v", ws)
+	}
+	promo := byID["claude-usage-promo-p1"]
+	if !promo.Soft || promo.Detail != "$5.00 / $5.00" || promo.Spent(time.Now().UnixMilli()) {
+		t.Fatalf("promo credit %+v", promo)
+	}
+	st := route.State{Windows: ws}
+	if !st.Usable(time.Now().UnixMilli()) {
+		t.Fatal("a spent Fable week or promo credit must not stop the account")
+	}
+}
+
+func TestModelCooldownEndingCountsAsAReset(t *testing.T) {
+	hub, _ := testHub(t, nil)
+	if _, err := hub.Vault.Save(store.SaveCredential{ID: "a", Provider: domain.ProviderClaude, Label: "a@example.com", Tokens: domain.CredentialTokens{AccessToken: "t"}}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	until := now + 60_000
+	hub.Router.ModelLimited("a", "claude-fable-5-2", route.Limit{Until: until, Label: "7-day Fable", Account: true, Scoped: true})
+	if next := nextReset(hub, now); next != until {
+		t.Fatalf("next %d, want %d", next, until)
+	}
+	if due := resetBetween(hub, now, until); len(due) != 1 || due[0].ID != "a" {
+		t.Fatalf("due %+v", due)
 	}
 }

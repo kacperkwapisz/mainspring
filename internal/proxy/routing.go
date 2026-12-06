@@ -84,6 +84,13 @@ func signInRejected(hub *Hub, cred domain.Credential, err error) bool {
 // observe feeds an upstream response into the router: quota windows from the
 // headers, and a cooldown for 429s and repeated auth failures.
 func observe(hub *Hub, cred domain.Credential, result provider.ExecuteResult) {
+	observeModel(hub, cred, "", result)
+}
+
+// observeModel is observe for a request for model, the id sent upstream. A
+// 429 from a limit that covers some models only rests that model, not the
+// account.
+func observeModel(hub *Hub, cred domain.Credential, model string, result provider.ExecuteResult) {
 	r := hub.router()
 	now := time.Now().UnixMilli()
 	switch cred.Provider {
@@ -107,6 +114,16 @@ func observe(hub *Hub, cred domain.Credential, result provider.ExecuteResult) {
 			lim = route.Limit{Until: route.RetryAfter(result.Header, now)}
 		}
 		before := r.Get(cred.ID)
+		if lim.Scoped && model != "" {
+			until := r.ModelLimited(cred.ID, model, lim)
+			if hub.Activity != nil && before.ModelCoolUntil(model, now) == 0 {
+				hub.Activity.Add(store.ActivityLimit, string(cred.Provider), cred.ID, map[string]any{
+					"account": cred.Label, "window": lim.Label, "until": until, "model": model,
+					"sessions": r.SessionsOn(cred.ID),
+				})
+			}
+			return
+		}
 		until := r.RateLimited(cred.ID, lim)
 		if lim.Account && hub.Activity != nil && !before.Cooling(now) {
 			hub.Activity.Add(store.ActivityLimit, string(cred.Provider), cred.ID, map[string]any{
@@ -142,9 +159,18 @@ func noteMoved(hub *Hub, p domain.ProviderID, fromID string, to domain.Credentia
 	hub.Activity.Add(store.ActivityMoved, string(p), fromID, map[string]any{"from": from, "to": to.Label, "moved": 1})
 }
 
-// movedReason explains why a session left its account.
-func movedReason(hub *Hub, fromID string) string {
+// movedReason explains why a session asking for model left its account.
+func movedReason(hub *Hub, fromID, model string) string {
 	st := hub.router().Get(fromID)
+	now := time.Now().UnixMilli()
+	if st.Usable(now) && st.ModelCoolUntil(model, now) > 0 {
+		for _, mc := range st.ModelCools {
+			if mc.Model == model && mc.Window != "" {
+				return windowNoun(mc.Window) + " limit hit"
+			}
+		}
+		return "rate limited"
+	}
 	switch {
 	case st.NeedsSignIn:
 		return "sign-in rejected"

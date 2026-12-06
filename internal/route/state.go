@@ -28,6 +28,19 @@ type State struct {
 	Plan        string   `json:"plan,omitempty"`
 	// Resets the account holds, as last read. Nil until read.
 	Resets *domain.Resets `json:"resets,omitempty"`
+	// Models resting on this account after a scoped limit ran out, while the
+	// account still serves other models.
+	ModelCools []ModelCool `json:"model_cools,omitempty"`
+}
+
+// ModelCool rests one model on one account until a scoped window resets.
+// Model is the exact id sent upstream.
+type ModelCool struct {
+	Model    string `json:"model"`
+	Until    int64  `json:"until"`
+	Since    int64  `json:"since,omitempty"`
+	Window   string `json:"window,omitempty"` // label of the window that ran out
+	WindowID string `json:"window_id,omitempty"`
 }
 
 // Cooling reports whether the credential rests at time now.
@@ -38,11 +51,40 @@ func (s State) Usable(now int64) bool {
 	return !s.Benched && !s.NeedsSignIn && !s.Cooling(now) && s.spentUntil(now) == 0
 }
 
-// spentUntil returns when the latest spent window resets, or 0 when none is spent.
+// ModelCoolUntil returns when model stops resting on this credential, or 0.
+func (s State) ModelCoolUntil(model string, now int64) int64 {
+	for _, mc := range s.ModelCools {
+		if mc.Model == model && mc.Until > now {
+			return mc.Until
+		}
+	}
+	return 0
+}
+
+// UsableFor reports whether a request for model may go to this credential.
+// An empty model only checks the account.
+func (s State) UsableFor(model string, now int64) bool {
+	return s.Usable(now) && (model == "" || s.ModelCoolUntil(model, now) == 0)
+}
+
+// BackAtFor returns when the credential is expected to serve model again (0 = unknown).
+func (s State) BackAtFor(model string, now int64) int64 {
+	if s.Benched || s.NeedsSignIn {
+		return 0
+	}
+	back := s.BackAt(now)
+	if m := s.ModelCoolUntil(model, now); model != "" && m > back {
+		back = m
+	}
+	return back
+}
+
+// spentUntil returns when the latest spent window resets, or 0 when none is
+// spent. Scoped windows rest models, not the account, so they don't count.
 func (s State) spentUntil(now int64) int64 {
 	var until int64
 	for _, w := range s.Windows {
-		if w.Spent(now) && w.ResetsAt != nil && *w.ResetsAt > until {
+		if !w.Scoped && w.Spent(now) && w.ResetsAt != nil && *w.ResetsAt > until {
 			until = *w.ResetsAt
 		}
 	}
@@ -70,7 +112,7 @@ func (s State) LongWindow(now int64) (Window, bool) {
 	var best Window
 	found := false
 	for _, w := range s.Windows {
-		if w.Soft || w.ResetsAt == nil || *w.ResetsAt <= now {
+		if w.Soft || w.Scoped || w.ResetsAt == nil || *w.ResetsAt <= now {
 			continue
 		}
 		if !found || w.horizon(now) > best.horizon(now) {
@@ -85,7 +127,7 @@ func (s State) ShortWindow(now int64) (Window, bool) {
 	var best Window
 	found := false
 	for _, w := range s.Windows {
-		if w.Soft {
+		if w.Soft || w.Scoped {
 			continue
 		}
 		if !found || w.horizon(now) < best.horizon(now) {
@@ -174,6 +216,7 @@ func (e *Engine) Get(id string) State {
 	if s := e.states[id]; s != nil {
 		cp := *s
 		cp.Windows = append([]Window(nil), s.Windows...)
+		cp.ModelCools = append([]ModelCool(nil), s.ModelCools...)
 		if s.Resets != nil {
 			r := *s.Resets
 			r.Grants = append([]domain.Reset(nil), s.Resets.Grants...)
@@ -298,7 +341,39 @@ func (e *Engine) ObserveWindows(id, source string, ws []Window) {
 			}
 		}
 	}
-	e.persist(id, false)
+	force := s.keepModelCools(now, func(mc ModelCool) bool {
+		for _, w := range ws {
+			if (w.ID == mc.WindowID || w.Label == mc.Window) && !w.Spent(now) && w.UsedPercent != nil {
+				return false
+			}
+		}
+		return true
+	})
+	e.persist(id, force)
+}
+
+// keepModelCools drops model cooldowns that ended or that keep rejects, and
+// reports whether a live one was dropped.
+func (s *State) keepModelCools(now int64, keep func(ModelCool) bool) bool {
+	if len(s.ModelCools) == 0 {
+		return false
+	}
+	dropped := false
+	kept := []ModelCool{}
+	for _, mc := range s.ModelCools {
+		switch {
+		case mc.Until <= now:
+		case keep(mc):
+			kept = append(kept, mc)
+		default:
+			dropped = true
+		}
+	}
+	if len(kept) == 0 {
+		kept = nil
+	}
+	s.ModelCools = kept
+	return dropped
 }
 
 // Succeeded records a good response.
@@ -357,6 +432,35 @@ func (e *Engine) RateLimited(id string, lim Limit) int64 {
 	return s.CoolUntil
 }
 
+// ModelLimited records a 429 from a scoped limit: model rests on the
+// credential until the window resets while other models keep using it. It
+// returns when the model is back.
+func (e *Engine) ModelLimited(id, model string, lim Limit) int64 {
+	now := e.now()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.state(id)
+	until := lim.Until
+	if until <= now {
+		until = now + backoff(1)
+	} else if until-now < 10_000 {
+		until = now + 10_000
+	}
+	s.keepModelCools(now, func(ModelCool) bool { return true })
+	for i, mc := range s.ModelCools {
+		if mc.Model == model {
+			if until > mc.Until {
+				s.ModelCools[i] = ModelCool{Model: model, Until: until, Since: now, Window: lim.Label, WindowID: lim.WindowID}
+			}
+			e.persist(id, true)
+			return s.ModelCools[i].Until
+		}
+	}
+	s.ModelCools = append(s.ModelCools, ModelCool{Model: model, Until: until, Since: now, Window: lim.Label, WindowID: lim.WindowID})
+	e.persist(id, true)
+	return until
+}
+
 // AuthRejected rests a credential for 30 minutes after a 401/403 that survived a refresh.
 func (e *Engine) AuthRejected(id string) {
 	now := e.now()
@@ -372,6 +476,7 @@ func (e *Engine) ClearCooldown(id string) {
 	e.mu.Lock()
 	s := e.state(id)
 	s.CoolUntil, s.CoolWindow, s.CoolSince, s.Failures = 0, "", 0, 0
+	s.ModelCools = nil
 	e.persist(id, true)
 	e.mu.Unlock()
 }
@@ -387,6 +492,12 @@ type Candidate struct {
 // while it still has reserve, then accounts with no quota data yet (oldest first).
 // backAt is the earliest time an unusable credential returns (0 if none will).
 func (e *Engine) Order(provider domain.ProviderID, creds []domain.Credential, sessionKey string) (out []Candidate, backAt int64) {
+	return e.OrderFor(provider, creds, sessionKey, "")
+}
+
+// OrderFor is Order for a request for model: accounts where model rests are
+// left out, and count towards backAt.
+func (e *Engine) OrderFor(provider domain.ProviderID, creds []domain.Credential, sessionKey, model string) (out []Candidate, backAt int64) {
 	now := e.now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -406,8 +517,8 @@ func (e *Engine) Order(provider domain.ProviderID, creds []domain.Credential, se
 		if s := e.states[c.ID]; s != nil {
 			st = *s
 		}
-		if !st.Usable(now) {
-			if b := st.BackAt(now); b > 0 && (backAt == 0 || b < backAt) {
+		if !st.UsableFor(model, now) {
+			if b := st.BackAtFor(model, now); b > 0 && (backAt == 0 || b < backAt) {
 				backAt = b
 			}
 			continue
@@ -522,6 +633,11 @@ func (e *Engine) Refill(id string, labels []string) {
 			s.Windows[i].UsedPercent, s.Windows[i].Rejected, s.Windows[i].ResetsAt = &zero, false, nil
 		}
 	}
+	// With no account cooldown to guess from, a reset whose limits aren't
+	// recognised was spent on what made the models rest.
+	s.keepModelCools(e.now(), func(mc ModelCool) bool {
+		return !refilled(mc.Window) && (matched || s.CoolWindow != "")
+	})
 	if s.CoolWindow == "" || refilled(s.CoolWindow) {
 		s.CoolUntil, s.CoolWindow, s.CoolSince, s.Failures = 0, "", 0, 0
 	}

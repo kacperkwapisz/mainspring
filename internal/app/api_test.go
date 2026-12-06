@@ -115,6 +115,38 @@ func TestAPIPoolOrdersAndExplains(t *testing.T) {
 	}
 }
 
+func TestAPIAccountShowsModelCooldowns(t *testing.T) {
+	b := bootAPI(t)
+	now := time.Now().UnixMilli()
+	a := saveCred(t, b, domain.ProviderClaude, "a@x.pl")
+	full := 100.0
+	until := now + 6*24*3600_000
+	b.Hub.Router.ObserveWindows(a.ID, "headers", []route.Window{
+		{ID: "claude-7d_oi", Label: "7-day Fable", UsedPercent: &full, ResetsAt: &until, PeriodMS: 7 * 24 * 3600_000, Rejected: true, Scoped: true},
+	})
+	b.Hub.Router.ModelLimited(a.ID, "claude-fable-5-2", route.Limit{Until: until, Label: "7-day Fable", WindowID: "claude-7d_oi", Account: true, Scoped: true})
+	code, out := apiCall(t, b, http.MethodGet, "/api/accounts/"+a.ID, nil)
+	if code != 200 {
+		t.Fatalf("%d %v", code, out)
+	}
+	acct := out["account"].(map[string]any)
+	if acct["status"] != "next" {
+		t.Fatalf("an account that still serves other models stays next up: %v", acct["status"])
+	}
+	cools, _ := acct["model_cools"].([]any)
+	if len(cools) != 1 {
+		t.Fatalf("model_cools %v", acct["model_cools"])
+	}
+	mc := cools[0].(map[string]any)
+	if mc["model"] != "claude-fable-5-2" || mc["window"] != "7-day Fable" || int64(mc["until"].(float64)) != until {
+		t.Fatalf("model cool %v", mc)
+	}
+	code, out = apiCall(t, b, http.MethodPost, "/api/accounts/"+a.ID+"/reset-cooldown", nil)
+	if code != 200 || out["account"].(map[string]any)["model_cools"] != nil {
+		t.Fatalf("clearing the cooldown clears model cooldowns: %d %v", code, out)
+	}
+}
+
 func TestAPIBenchRenameRemove(t *testing.T) {
 	b := bootAPI(t)
 	a := saveCred(t, b, domain.ProviderClaude, "a@x.pl")
