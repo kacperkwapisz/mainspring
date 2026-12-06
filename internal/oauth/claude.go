@@ -24,7 +24,8 @@ const ClaudeCopyCodeRedirectURI = "https://platform.claude.com/oauth/code/callba
 const (
 	claudeAuthURL  = "https://claude.ai/oauth/authorize"
 	claudeTokenURL = "https://platform.claude.com/v1/oauth/token"
-	claudeScope    = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
+	// claudeScope is the scope Claude Code 2.1.337 asks for when it signs in.
+	claudeScope = "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins user:privacy_consents:write"
 )
 
 type claudeLogin struct{ clientID string }

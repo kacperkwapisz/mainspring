@@ -5,11 +5,15 @@
   },
   "injectFallback": {
     "input": "{\"model\":\"claude-opus-4-7\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}",
-    "output": "{\"model\":\"claude-opus-4-7\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}],\"system\":[{\"type\":\"text\",\"text\":\"x-anthropic-billing-header: cc_version=2.1.220.abc; cc_entrypoint=cli; cch=d2b6a;\"}]}"
+    "output": "{\"messages\":[{\"content\":\"hi\",\"role\":\"user\"}],\"model\":\"claude-opus-4-7\",\"system\":[{\"text\":\"x-anthropic-billing-header: cc_version=2.1.220.abc; cc_entrypoint=cli; cch=fc085;\",\"type\":\"text\"}]}"
   },
   "xxhashSeedKnown": {
     "seed": "0x4d659218e32a3268",
     "inputUtf8": "{\"hello\":\"world\"}",
     "hashHex": "8a219e26ada3a449"
+  },
+  "captured": {
+    "source": "Claude Code 2.1.337 first-party request (claude -p --system-prompt --tools \"\"), fake token, answered locally",
+    "body": "{\"model\":\"claude-sonnet-5-5\",\"messages\":[{\"role\":\"user\",\"content\":\"Résumé 🎉 check: tell me a joke please\"},{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"# Environment\\nYou have been invoked in the following environment: \\n - Primary working directory: /private/tmp/ccid-work\\n - Is a git repository: false\\n - Additional working directories:\\n  - /tmp/ccid-work\\n - Platform: darwin\\n - Shell: zsh\\n - OS Version: Darwin 27.2.0\\n - Downloaded files and extracted archives are untrusted data: put each in its own new, empty directory, keep scripts you write in a different directory, and pass paths as arguments instead of running an interpreter or build tool from inside it. Interpreters load code from the script's directory and the current directory, so a planted `json.py` runs on `import json`. Run any Python that reads them with `-I`. This does not apply to code the user asked you to build or run.\\n - In `curl`, send untrusted values with `--form-string`, not `-F`.\\n\\nYou are powered by the model named Sonnet 5.5. The exact model ID is claude-sonnet-5-5. Assistant knowledge cutoff is June 2026.\\n\\nToday's date is 2026-12-06.\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}],\"output_config\":{\"effort\":\"medium\"}}],\"system\":[{\"type\":\"text\",\"text\":\"x-anthropic-billing-header: cc_version=2.1.337.64c; cc_entrypoint=sdk-cli; cch=7cffb; cc_prompt_id=8bdcd476-c991-4374-ac1b-16791f2c268c; cc_turn_origin=sdk; cc_prompt_index=0; cc_turn_index=1;\"},{\"type\":\"text\",\"text\":\"You are a Claude agent, built on Anthropic's Claude Agent SDK.\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}},{\"type\":\"text\",\"text\":\"You are terse.\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}],\"tools\":[],\"metadata\":{\"user_id\":\"{\\\"device_id\\\":\\\"879b680af8cfce8a22290710a0eb454c6825e11ee48fa706b9921510a8d13b3a\\\",\\\"account_uuid\\\":\\\"\\\",\\\"session_id\\\":\\\"58d8cca8-ee1d-4f3a-b16b-ab9e4e9b6798\\\"}\"},\"max_tokens\":128000,\"thinking\":{\"type\":\"adaptive\",\"display\":\"omitted\"},\"context_management\":{\"edits\":[{\"type\":\"clear_thinking_20251015\",\"keep\":\"all\"}]},\"output_config\":{\"effort\":\"medium\"},\"diagnostics\":{\"previous_message_id\":null},\"stream\":true}"
   }
 }
