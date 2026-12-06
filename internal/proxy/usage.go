@@ -110,13 +110,13 @@ func fillIdentity(hub *Hub, id string, snap sub.Snapshot) {
 	_, _ = hub.Vault.FillIdentity(id, email, snap.Account, func(label string) bool { return defaultLabels[label] })
 }
 
-// UsageWindows converts usage-endpoint windows to router windows. The main
-// windows take the header ids so both sources describe the same window; every
-// other window keeps its own id.
+// UsageWindows converts usage-endpoint windows to router windows. Windows the
+// headers also report take the header ids so both sources describe the same
+// window; every other window keeps its own id.
 func UsageWindows(p domain.ProviderID, in []sub.Window) []route.Window {
 	out := make([]route.Window, 0, len(in))
 	for _, w := range in {
-		rw := route.Window{ID: string(p) + "-usage-" + w.ID, Label: w.Label, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt}
+		rw := route.Window{ID: string(p) + "-usage-" + w.ID, Label: w.Label, UsedPercent: w.UsedPercent, ResetsAt: w.ResetsAt, Detail: w.Detail}
 		switch {
 		case strings.Contains(w.ID, "five-hour"):
 			rw.PeriodMS = 5 * 60 * 60 * 1000
@@ -130,6 +130,8 @@ func UsageWindows(p domain.ProviderID, in []sub.Window) []route.Window {
 			rw.ID = "claude-5h"
 		case p == domain.ProviderClaude && w.ID == "seven-day":
 			rw.ID = "claude-7d"
+		case p == domain.ProviderClaude && w.ID == "seven-day-fable":
+			rw.ID = "claude-7d_oi" // Claude Code pairs seven_day_overage_included with 7d_oi
 		case p == domain.ProviderCodex && w.ID == "five-hour":
 			rw.ID = "codex-primary"
 		case p == domain.ProviderCodex && (w.ID == "weekly" || w.ID == "monthly"):
@@ -138,8 +140,13 @@ func UsageWindows(p domain.ProviderID, in []sub.Window) []route.Window {
 		if rw.UsedPercent != nil && *rw.UsedPercent >= 100 {
 			rw.Rejected = true
 		}
-		if strings.HasPrefix(w.ID, "code-review") {
-			rw.Soft = true // a separate code-review allowance never blocks coding traffic
+		if strings.HasPrefix(w.ID, "code-review") || strings.HasPrefix(w.ID, "promo-") {
+			rw.Soft = true // a code-review allowance or promo credit never blocks coding traffic
+		}
+		// Claude's per-model and per-product weeks (Fable, Opus, Cowork) sit
+		// inside the account's own 5-hour and 7-day windows.
+		if p == domain.ProviderClaude && !rw.Soft && rw.PeriodMS > 0 && w.ID != "five-hour" && w.ID != "seven-day" {
+			rw.Scoped = true
 		}
 		out = append(out, rw)
 	}

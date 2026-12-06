@@ -683,6 +683,9 @@
         </div>
         <div class="subtle" style="margin-top:6px" x-show="drawerData.account.status === 'next'">New sessions come here first</div>
         <div class="subtle" style="margin-top:6px" x-show="drawerData.account.status === 'cooling'" x-text="(drawerData.account.cool_window ? 'Its ' + noun(drawerData.account.cool_window) + ' limit ran out. ' : '') + (drawerData.account.cool_until ? 'Back ' + fmt.in(drawerData.account.cool_until, now) + ', at ' + fmt.clock(drawerData.account.cool_until) : '')"></div>
+        <template x-for="mc in drawerData.account.model_cools || []" :key="mc.model">
+          <div class="subtle" style="margin-top:6px">Resting for <span class="mono" x-text="mc.model"></span> until <span x-text="fmt.clock(mc.until)"></span><span x-text="mc.window ? ': its ' + noun(mc.window) + ' limit ran out' : ''"></span></div>
+        </template>
         <template x-if="drawerData.account.status === 'needs_sign_in'"><div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;align-items:flex-start"><div class="subtle" x-text="rowMessage(drawerData.account)"></div><button class="btn btn-ink btn-sm" @click="closeDrawer(); startLogin(drawerData.account.provider)">Sign in again</button></div></template>
         <template x-if="drawerData.account.status === 'cooling'"><div style="margin-top:10px;display:flex;gap:8px"><template x-if="bestReset(drawerData.account)"><button class="btn btn-ink btn-sm" :disabled="!!resetting[drawerData.account.id]" @click="useReset(drawerData.account, bestReset(drawerData.account))" x-text="'Use a ' + bestReset(drawerData.account).label.toLowerCase()"></button></template><button class="btn btn-secondary btn-sm" @click="api('POST','/api/accounts/' + drawerData.account.id + '/reset-cooldown').then(() => { T.ok('Cleared the cooldown'); loadPool(); openDrawer(drawerData.account.id, true) })">Try it now anyway</button></div></template>
       </section>
@@ -699,7 +702,7 @@
               <span class="pct num strong" style="width:40px;text-align:right" x-text="w.soft && w.left == null ? '—' : fmt.pct(w.left)"></span>
               <span class="bar" :class="drawerData.account.status === 'next' && drawerData.account.provider === 'claude' ? 'accent' : ''"><i :style="'width:' + (w.left || 0) + '%'"></i></span>
               <span class="mono muted" style="width:68px" x-text="w.resets_at ? fmt.clock(w.resets_at) : ''"></span>
-              <span class="subtle nowrap" x-text="w.resets_at ? fmt.in(w.resets_at, now) : ''"></span>
+              <span class="subtle nowrap" x-text="[w.resets_at ? fmt.in(w.resets_at, now) : '', w.detail].filter(Boolean).join(' · ')"></span>
             </div>
           </template>
         </section>

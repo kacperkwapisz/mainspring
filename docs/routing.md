@@ -40,9 +40,13 @@ Claude and Codex report each account's limits (a 5-hour window, a weekly one, so
 
 When an account hits a limit, the provider answers `429` with the time the window resets. Mainspring rests the account until then, moves the session to another account and records it in the activity log. When the window resets, the account comes back on its own.
 
+Some Claude limits cover only some models, such as the weekly Fable limit. When one of those runs out while the account's own weekly limit still has room, Mainspring rests only the model that was refused on that account, and the account keeps serving other models. The account's page lists each resting model and when it's back.
+
 Claude's advisor results only work on the account that produced them. When Claude refuses a moved session's request because of them, Mainspring sends it again once, on the same account, without the advisor calls and results. Claude Code does this itself, so its requests come back to it as Claude answered.
 
-If every account of a provider is resting, clients get `429` with `Retry-After` set to when the first one is back.
+If every account of a provider is resting, or resting for the model asked for, clients get `429` with `Retry-After` set to when the first one is back.
+
+Live promo credits on a Claude account show up as extra rows under its limits. They never stop the account from serving.
 
 ## Resets
 

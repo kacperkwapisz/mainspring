@@ -2,7 +2,16 @@
   "usage": {
     "five_hour": { "utilization": 42.5, "resets_at": "2026-08-31T20:00:00Z" },
     "seven_day": { "utilization": 18, "resets_at": "2026-09-06T12:00:00Z" },
-    "extra_usage": { "is_enabled": true, "used_credits": 1234, "monthly_limit": 5000 }
+    "seven_day_overage_included": { "utilization": 63, "percent_precise": 63.4, "resets_at": "2026-09-06T12:00:00Z" },
+    "seven_day_omelette": { "utilization": 5, "resets_at": "2026-09-04T09:00:00Z" },
+    "extra_usage": { "is_enabled": true, "used_credits": 1234, "monthly_limit": 5000 },
+    "promo_credits": [
+      { "program_id": "spring_code_credit", "label": "Claude Code spring credit", "utilization": 15, "percent_precise": 15.2, "resets_at": "2026-09-30T00:00:00Z", "limit_dollars": 20, "used_dollars": 3.04 },
+      { "program_id": "model_promo_fable", "label": "Fable promo", "utilization": 40, "resets_at": "2026-09-30T00:00:00Z", "limit_dollars": 50, "used_dollars": 20 }
+    ],
+    "ended_promo_credits": [
+      { "program_id": "summer_credit", "label": "Summer credit", "utilization": 100, "resets_at": null, "limit_dollars": 10, "used_dollars": 10 }
+    ]
   },
   "profile": {
     "account": { "has_claude_max": true, "has_claude_pro": false },

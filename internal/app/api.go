@@ -40,6 +40,15 @@ type apiWindow struct {
 	PeriodMS int64    `json:"period_ms,omitempty"`
 	Spent    bool     `json:"spent"`
 	Soft     bool     `json:"soft,omitempty"`
+	Scoped   bool     `json:"scoped,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+}
+
+// apiModelCool is a model resting on an account whose other models still serve.
+type apiModelCool struct {
+	Model  string `json:"model"`
+	Until  int64  `json:"until"`
+	Window string `json:"window,omitempty"`
 }
 
 // apiResets is what an account holds, leaving out resets that expired since
@@ -79,6 +88,7 @@ type apiAccount struct {
 	CoolUntil     int64             `json:"cool_until,omitempty"`
 	CoolWindow    string            `json:"cool_window,omitempty"`
 	CoolSince     int64             `json:"cool_since,omitempty"`
+	ModelCools    []apiModelCool    `json:"model_cools,omitempty"`
 	BenchedAt     int64             `json:"benched_at,omitempty"`
 	SignInError   string            `json:"sign_in_error,omitempty"`
 	SignInAt      int64             `json:"sign_in_at,omitempty"`
@@ -141,7 +151,7 @@ func staleMS(hub *proxy.Hub) int64 {
 }
 
 func toAPIWindow(w route.Window, now int64) apiWindow {
-	out := apiWindow{ID: w.ID, Label: w.Label, ResetsAt: w.ResetsAt, PeriodMS: w.PeriodMS, Spent: w.Spent(now), Soft: w.Soft}
+	out := apiWindow{ID: w.ID, Label: w.Label, ResetsAt: w.ResetsAt, PeriodMS: w.PeriodMS, Spent: w.Spent(now), Soft: w.Soft, Scoped: w.Scoped, Detail: w.Detail}
 	if w.ResetsAt != nil && *w.ResetsAt <= now {
 		// The window reset since we last looked: it's full, and when it next
 		// resets isn't known until the account is read again.
@@ -174,6 +184,11 @@ func (v poolView) account(hub *proxy.Hub, c domain.Credential, order int) apiAcc
 	for _, w := range st.Windows {
 		a.Windows = append(a.Windows, toAPIWindow(w, v.now))
 	}
+	for _, mc := range st.ModelCools {
+		if mc.Until > v.now {
+			a.ModelCools = append(a.ModelCools, apiModelCool{Model: mc.Model, Until: mc.Until, Window: mc.Window})
+		}
+	}
 	if w, ok := st.ShortWindow(v.now); ok {
 		aw := toAPIWindow(w, v.now)
 		a.Short = &aw
@@ -192,7 +207,7 @@ func (v poolView) account(hub *proxy.Hub, c domain.Credential, order int) apiAcc
 		a.CoolUntil = st.BackAt(v.now)
 		if a.CoolWindow == "" {
 			for _, w := range st.Windows {
-				if w.Spent(v.now) {
+				if w.Spent(v.now) && !w.Scoped {
 					a.CoolWindow = w.Label
 				}
 			}
@@ -227,7 +242,7 @@ func longest(st route.State, now int64) (route.Window, bool) {
 	var best route.Window
 	found := false
 	for _, w := range st.Windows {
-		if w.Soft {
+		if w.Soft || w.Scoped {
 			continue
 		}
 		if !found || w.PeriodMS > best.PeriodMS {

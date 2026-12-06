@@ -982,7 +982,7 @@
       activityText(ev) {
         const d = ev.data || {}, b = (s) => `<b>${this.esc(s)}</b>`;
         switch (ev.kind) {
-          case "limit": return `${b(d.account)} hit its ${this.esc(noun(d.window || "usage"))} limit.` + (d.moved ? ` Moved ${fmt.plural(d.moved, "session", "sessions")} to ${b(d.to)}` : (d.until ? ` Back ${fmt.in(d.until, ev.ts)}` : ""));
+          case "limit": return `${b(d.account)} hit its ${this.esc(noun(d.window || "usage"))} limit` + (d.model ? ` for <span class="mono">${this.esc(d.model)}</span>.` : ".") + (d.moved ? ` Moved ${fmt.plural(d.moved, "session", "sessions")} to ${b(d.to)}` : (d.until ? ` Back ${fmt.in(d.until, ev.ts)}` : ""));
           case "moved": return `Moved ${fmt.plural(d.moved || 1, "session", "sessions")} from ${b(d.from)} to ${b(d.to)}`;
           case "sign_in": return `${PROVIDERS[ev.provider]?.name || ev.provider} rejected the refresh token for ${b(d.account)}. It needs you to sign in again`;
           case "all_out": return `Every ${PROVIDERS[ev.provider]?.name || ev.provider} account was out` + (d.back_at ? `. The first one is back ${fmt.in(d.back_at, ev.ts)}` : "");

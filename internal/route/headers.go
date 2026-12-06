@@ -21,6 +21,10 @@ type Window struct {
 	Rejected    bool     `json:"rejected,omitempty"`     // provider says this window is spent
 	// Soft windows (overage, extra-usage credit) never stop an account from serving.
 	Soft bool `json:"soft,omitempty"`
+	// Scoped windows cover some models only (a weekly Fable or Opus limit).
+	// Running out rests the models the provider rejects, not the account.
+	Scoped bool   `json:"scoped,omitempty"`
+	Detail string `json:"detail,omitempty"` // extra text for the panel, such as "$3.00 / $20.00"
 }
 
 // Left returns the reserve left in percent, or -1 when unknown.
@@ -73,10 +77,13 @@ const (
 	maxRecoverableMS = 7*dayMS + hourMS
 )
 
+// Claude Code pairs the header key 7d_oi with seven_day_overage_included and
+// calls it the "Fable limit": the weekly limit Fable models count against.
+// The label matches the usage endpoint's, so both sources name one window.
 var claudeLabels = map[string]string{
 	"5h":      "5 hours",
 	"7d":      "7 days",
-	"7d_oi":   "7 days, OAuth apps",
+	"7d_oi":   "7-day Fable",
 	"7d_oa":   "7 days, OAuth apps",
 	"7d_op":   "7 days, Opus",
 	"overage": "Extra usage",
@@ -120,6 +127,7 @@ func ClaudeWindows(h http.Header) []Window {
 			PeriodMS: claudePeriod(key), Rejected: status == "rejected",
 			Soft: strings.Contains(key, "overage"),
 		}
+		win.Scoped = !win.Soft && claudeScoped(key)
 		if uok {
 			pct := util * 100
 			if util > 1.5 {
@@ -142,6 +150,13 @@ func claudeLabel(key string) string {
 		return "7 days, " + strings.ReplaceAll(strings.TrimPrefix(key, "7d_"), "_", " ")
 	}
 	return humanPeriod(claudePeriod(key), key)
+}
+
+// claudeScoped reports whether a header key names a narrower limit inside a
+// period ("7d_oi", "7d_op") rather than the period itself ("5h", "7d").
+func claudeScoped(key string) bool {
+	i := strings.IndexByte(key, '_')
+	return i > 0 && i < len(key)-1 && claudePeriod(key) > 0
 }
 
 func claudePeriod(key string) int64 {
@@ -249,25 +264,49 @@ type Limit struct {
 	// Account is false when the rejection is not about this account's quota
 	// (overage-only, or a plain per-minute rate limit).
 	Account bool
+	// Scoped is true when the window that ran out covers some models only and
+	// the account still serves the rest: only the requested model should rest.
+	Scoped bool
 }
 
 // ClaudeLimit interprets a Claude 429. A spent subscription window cools the
-// credential until that window resets.
+// credential until that window resets. When the spent window is a scoped one
+// and another window of the same period is still allowed, the limit is the
+// model's, not the account's.
 func ClaudeLimit(h http.Header, now int64) Limit {
-	var lim Limit
-	for _, w := range ClaudeWindows(h) {
-		if w.Soft || !w.Rejected || w.ResetsAt == nil || *w.ResetsAt <= lim.Until {
+	ws := ClaudeWindows(h)
+	var account, scoped *Window
+	for i, w := range ws {
+		if w.Soft || !w.Rejected || w.ResetsAt == nil {
 			continue
 		}
-		lim = Limit{Until: *w.ResetsAt, WindowID: w.ID, Label: w.Label, Account: true}
-	}
-	if lim.Until == 0 && strings.EqualFold(h.Get("anthropic-ratelimit-unified-status"), "rejected") {
-		claim := strings.ToLower(h.Get("anthropic-ratelimit-unified-representative-claim"))
-		if r := parseUnix(h.Get("anthropic-ratelimit-unified-reset")); r != nil && !strings.Contains(claim, "overage") {
-			lim = Limit{Until: *r, WindowID: "claude-" + claudeClaimKey(claim), Label: claudeClaimLabel(claim), Account: true}
+		pick := &account
+		if w.Scoped {
+			pick = &scoped
+		}
+		if *pick == nil || *w.ResetsAt > *(*pick).ResetsAt {
+			*pick = &ws[i]
 		}
 	}
-	if ra := RetryAfter(h, now); ra > lim.Until {
+	var lim Limit
+	switch {
+	case account != nil:
+		lim = Limit{Until: *account.ResetsAt, WindowID: account.ID, Label: account.Label, Account: true}
+	case scoped != nil:
+		lim = Limit{Until: *scoped.ResetsAt, WindowID: scoped.ID, Label: scoped.Label, Account: true, Scoped: sharedAllowed(ws, *scoped, now)}
+	case strings.EqualFold(h.Get("anthropic-ratelimit-unified-status"), "rejected"):
+		claim := strings.ToLower(h.Get("anthropic-ratelimit-unified-representative-claim"))
+		key := claudeClaimKey(claim)
+		// Overage is extra usage, not the account's quota. seven_day_overage_included is quota.
+		if r := parseUnix(h.Get("anthropic-ratelimit-unified-reset")); r != nil && !strings.Contains(key, "overage") {
+			lim = Limit{Until: *r, WindowID: "claude-" + key, Label: claudeClaimLabel(claim), Account: true}
+			if claudeScoped(key) {
+				lim.Scoped = sharedAllowed(ws, Window{ID: lim.WindowID, PeriodMS: claudePeriod(key)}, now)
+			}
+		}
+	}
+	// Retry-After speaks for the account; a model's rest lasts until its window resets.
+	if ra := RetryAfter(h, now); ra > lim.Until && !lim.Scoped {
 		lim.Until = ra
 	}
 	if lim.Until > 0 && lim.Until-now > maxRecoverableMS {
@@ -276,12 +315,36 @@ func ClaudeLimit(h http.Header, now int64) Limit {
 	return lim
 }
 
+// sharedAllowed reports whether another blocking window with the same period
+// as w is still allowed, i.e. w is not the account-wide limit of its period.
+func sharedAllowed(ws []Window, w Window, now int64) bool {
+	if w.PeriodMS <= 0 {
+		return false
+	}
+	for _, o := range ws {
+		if o.ID != w.ID && !o.Soft && o.PeriodMS == w.PeriodMS && !o.Spent(now) {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeClaims pairs representative-claim values with header keys, as Claude
+// Code does. Other claims keep their own name after the period.
+var claudeClaims = map[string]string{
+	"five_hour":                  "5h",
+	"seven_day":                  "7d",
+	"seven_day_overage_included": "7d_oi",
+}
+
 func claudeClaimKey(claim string) string {
-	switch {
-	case strings.HasPrefix(claim, "five_hour"):
-		return "5h"
-	case strings.HasPrefix(claim, "seven_day"):
-		return "7d"
+	if k, ok := claudeClaims[claim]; ok {
+		return k
+	}
+	for prefix, k := range map[string]string{"five_hour": "5h", "seven_day": "7d"} {
+		if strings.HasPrefix(claim, prefix+"_") {
+			return k + claim[len(prefix):]
+		}
 	}
 	return claim
 }

@@ -67,17 +67,18 @@ func ParseSub(usage, profile any) sub.Snapshot {
 		limit, _ := sub.Num(extra["monthly_limit"])
 		snap.Note = fmt.Sprintf("$%.2f / $%.2f extra", used/100, limit/100)
 	}
+	seen := map[string]bool{}
 	for _, w := range claudeWindows {
 		raw := u[w.key]
 		m := sub.AsMap(raw)
-		if len(m) == 0 {
+		if len(m) == 0 || seen[w.id] {
 			continue
 		}
-		used, ok := sub.Num(m["utilization"])
+		used, ok := percent(m, "utilization")
 		if !ok {
 			continue
 		}
-		used = sub.ClampPercent(used)
+		seen[w.id] = true
 		snap.Windows = append(snap.Windows, sub.Window{
 			ID: w.id, Label: w.label, UsedPercent: sub.Ptr(used), ResetsAt: sub.UnixMaybe(m["resets_at"]),
 		})
@@ -95,16 +96,60 @@ func ParseSub(usage, profile any) sub.Snapshot {
 			snap.Windows = append(snap.Windows, *fable)
 		}
 	}
+	snap.Windows = append(snap.Windows, promoWindows(u)...)
 	return snap
 }
 
+// percent reads a usage row's percentage, preferring the precise value the
+// endpoint sends next to the rounded one.
+func percent(m map[string]any, key string) (float64, bool) {
+	for _, k := range []string{"percent_precise", key + "_precise", key} {
+		if v, ok := sub.Num(m[k]); ok {
+			return sub.ClampPercent(v), true
+		}
+	}
+	return 0, false
+}
+
+// fablePromo is the promo Claude Code leaves out of its promo credits list.
+const fablePromo = "model_promo_fable"
+
+// promoWindows turns live promo credits into windows, under the label Claude
+// Code's /usage shows. Ended ones arrive in ended_promo_credits and are left
+// out. The ids carry a promo- prefix, which marks them soft for routing.
+func promoWindows(u map[string]any) []sub.Window {
+	var out []sub.Window
+	for _, raw := range translate.AsArr(u["promo_credits"]) {
+		m := sub.AsMap(raw)
+		id, label := sub.AsStr(m["program_id"]), strings.TrimSpace(sub.AsStr(m["label"]))
+		used, ok := percent(m, "utilization")
+		if id == "" || id == fablePromo || label == "" || !ok {
+			continue
+		}
+		w := sub.Window{ID: "promo-" + id, Label: label, UsedPercent: sub.Ptr(used), ResetsAt: sub.UnixMaybe(m["resets_at"])}
+		if limit, ok := sub.Num(m["limit_dollars"]); ok {
+			spent, _ := sub.Num(m["used_dollars"])
+			w.Detail = fmt.Sprintf("$%.2f / $%.2f", spent, limit)
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// claudeWindows names the usage endpoint's limit keys. Claude Code calls
+// seven_day_overage_included the "Fable limit" (header key 7d_oi), the same
+// weekly limit iguana_necktie and the Fable row of limits[] report, so all
+// three are one window. seven_day_omelette is Claude Design's weekly limit
+// (Omelette is the Claude Design service); Claude Code names no label for it.
 var claudeWindows = []struct{ key, id, label string }{
 	{"five_hour", "five-hour", "5 hours"},
 	{"seven_day", "seven-day", "7 days"},
+	{"seven_day_overage_included", "seven-day-fable", "7-day Fable"},
 	{"seven_day_oauth_apps", "seven-day-oauth-apps", "7-day OAuth apps"},
 	{"seven_day_opus", "seven-day-opus", "7-day Opus"},
 	{"seven_day_sonnet", "seven-day-sonnet", "7-day Sonnet"},
 	{"seven_day_cowork", "seven-day-cowork", "7-day Cowork"},
+	{"seven_day_omelette", "seven-day-omelette", "7-day Design"},
 	{"iguana_necktie", "seven-day-fable", "7-day Fable"},
 }
 
@@ -118,7 +163,7 @@ func fableWindow(u map[string]any) *sub.Window {
 		if kind != "weekly_scoped" || !strings.HasPrefix(model, "fable") {
 			continue
 		}
-		if _, ok := sub.Num(m["percent"]); !ok {
+		if _, ok := percent(m, "percent"); !ok {
 			continue
 		}
 		if m["is_active"] == true || pick == nil {
@@ -131,8 +176,7 @@ func fableWindow(u map[string]any) *sub.Window {
 	if pick == nil {
 		return nil
 	}
-	used, _ := sub.Num(pick["percent"])
-	used = sub.ClampPercent(used)
+	used, _ := percent(pick, "percent")
 	return &sub.Window{ID: "seven-day-fable", Label: "7-day Fable", UsedPercent: sub.Ptr(used), ResetsAt: sub.UnixMaybe(pick["resets_at"])}
 }
 

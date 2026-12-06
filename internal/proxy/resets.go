@@ -63,8 +63,8 @@ func WatchResets(ctx context.Context, hub *Hub) {
 	}
 }
 
-// nextReset is the soonest future moment an account's window resets or its
-// cooldown ends, or 0 when nothing is pending.
+// nextReset is the soonest future moment an account's window resets or one
+// of its cooldowns (the account's or a model's) ends, or 0 when nothing is pending.
 func nextReset(hub *Hub, now int64) int64 {
 	creds, err := hub.Vault.List()
 	if err != nil {
@@ -79,6 +79,9 @@ func nextReset(hub *Hub, now int64) int64 {
 	for _, c := range creds {
 		st := hub.Router.Get(c.ID)
 		soonest(st.CoolUntil)
+		for _, mc := range st.ModelCools {
+			soonest(mc.Until)
+		}
 		for _, w := range st.Windows {
 			if w.ResetsAt != nil {
 				soonest(*w.ResetsAt)
@@ -88,7 +91,8 @@ func nextReset(hub *Hub, now int64) int64 {
 	return next
 }
 
-// resetBetween lists accounts with a window reset or cooldown end in (from, to].
+// resetBetween lists accounts with a window reset or cooldown end (the
+// account's or a model's) in (from, to].
 func resetBetween(hub *Hub, from, to int64) []domain.Credential {
 	creds, err := hub.Vault.List()
 	if err != nil {
@@ -99,6 +103,9 @@ func resetBetween(hub *Hub, from, to int64) []domain.Credential {
 	for _, c := range creds {
 		st := hub.Router.Get(c.ID)
 		hit := in(st.CoolUntil)
+		for _, mc := range st.ModelCools {
+			hit = hit || in(mc.Until)
+		}
 		for _, w := range st.Windows {
 			if w.ResetsAt != nil && in(*w.ResetsAt) {
 				hit = true
