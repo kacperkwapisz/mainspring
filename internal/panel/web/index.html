@@ -698,10 +698,10 @@
           <template x-if="!drawerData.account.windows.length"><div class="subtle">Mainspring reads limits from each response. Check now to read them straight away</div></template>
           <template x-for="w in drawerData.account.windows" :key="w.id">
             <div style="display:flex;align-items:center;gap:10px;min-height:32px">
-              <span style="width:132px;flex-shrink:0" class="ellipsis" x-text="w.label"></span>
+              <span style="width:112px;flex-shrink:0" class="ellipsis" :title="w.label" x-text="w.label"></span>
               <span class="pct num strong" style="width:40px;text-align:right" x-text="w.soft && w.left == null ? '—' : fmt.pct(w.left)"></span>
               <span class="bar" :class="drawerData.account.status === 'next' && drawerData.account.provider === 'claude' ? 'accent' : ''"><i :style="'width:' + (w.left || 0) + '%'"></i></span>
-              <span class="mono muted" style="width:68px" x-text="w.resets_at ? fmt.clock(w.resets_at) : ''"></span>
+              <span class="mono muted nowrap" style="width:68px;flex-shrink:0" x-text="w.resets_at ? (w.resets_at - now < 86400000 ? fmt.clock(w.resets_at).slice(-5) : fmt.clock(w.resets_at)) : ''"></span>
               <span class="subtle nowrap" x-text="[w.resets_at ? fmt.in(w.resets_at, now) : '', w.detail].filter(Boolean).join(' · ')"></span>
             </div>
           </template>

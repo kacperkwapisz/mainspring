@@ -72,6 +72,9 @@ func SeedDemo(b *Booted) error {
 	r.ObserveWindows(cd.ID, "headers", codexWin(100, 0, 0, 68*h))
 	r.RateLimited(cd.ID, route.Limit{Until: now.Add(68 * time.Hour).UnixMilli(), Label: "7 days", Account: true})
 
+	// work@ is out of its weekly Fable limit and still serves other models.
+	r.ModelLimited(work.ID, "claude-fable-5-2", route.Limit{Until: now.Add(61 * time.Hour).UnixMilli(), WindowID: "claude-7d_oi", Label: "7-day Fable", Account: true, Scoped: true})
+
 	// Resets: kk@ is out with two it can use now, alex@ holds one for when it
 	// hits a limit, and sam@ on Codex has two credits.
 	seedDemoResets(r, map[string][]domain.Reset{

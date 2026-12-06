@@ -2,6 +2,17 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.11.0] - 2026-12-06
+
+- When a Claude limit that covers only some models runs out, like the weekly Fable limit, only that model rests on the account. The account keeps serving other models instead of resting for days. Its page lists each resting model and when it's back.
+- The `7d_oi` limit is labelled **7-day Fable**, which is what it is. Claude usage also shows the weekly overage-included and Design limits, uses Claude's more precise percentages, and lists live promo credits as rows that never stop an account from serving.
+- Claude accounts present as Claude Code 2.1.337, with its current TLS handshake, headers, beta list, date reminder, sign-in scopes and request metadata.
+- More of Claude Code's own requests pass through untouched: background and scheduled sessions (`x-app: cli-bg`, `workload/cron`), the TypeScript and Python Agent SDKs, Claude Desktop and its other entrypoints. Before, Mainspring rewrote them, which wrote their prompt cache again.
+- Fixes Claude requests that use automatic caching (a top-level `cache_control`) failing with "Found 5" or a cache-time error. The breakpoints Mainspring adds now follow the client's cache time.
+- A session that moved to another Claude account no longer fails on advisor results from the old account: Mainspring sends the request once more without them. Claude Code's own requests get Claude's answer, since Claude Code does this itself.
+- Codex accounts present as Codex 0.174.0, which GPT-6.2 Sol and Astra need. `max_output_tokens` and Codex 0.174's `X-Codex-Exclude` headers now reach Codex as sent.
+- T3 Code sees Grok usage and which models each account serves through the management key.
+
 ## [1.10.0] - 2026-12-05
 
 - See and use your accounts' resets. Claude's limit resets and Codex's rate-limit reset credits show on each account's page, with what each one refills and when it expires. **Use** spends one after you confirm, and an account resting for a limit the reset refills serves again straight away. A resting account offers the reset that refills the limit that ran out.
