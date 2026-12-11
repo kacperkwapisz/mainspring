@@ -154,6 +154,7 @@
       <template x-if="!(updates && updates.available) && unseen">
         <nav class="nav" style="margin:0"><a href="#" @click.prevent="openWhatsNew()" title="What's new"><span class="ico" x-html="icon('sparkles')"></span><span class="grow label">What's new</span><span class="dot dot-quiet" title="New since you last looked"></span></a></nav>
       </template>
+      <nav class="nav" style="margin:0"><a href="#" role="button" :aria-pressed="shot ? 'true' : 'false'" @click.prevent="toggleShot()" :title="shot ? 'Screenshot mode is on: emails, keys and addresses show as stand-ins' : 'Screenshot mode: show stand-ins for emails, keys and addresses'"><span class="ico" x-html="icon(shot ? 'eye-off' : 'eye')"></span><span class="grow label" x-text="shot ? 'Screenshot mode on' : 'Screenshot mode'"></span></a></nav>
       <nav class="nav" style="margin:0"><a href="/docs/get-started" target="_blank" rel="noopener" title="Docs"><span class="ico" x-html="icon('docs')"></span><span class="grow label">Docs</span></a></nav>
       <button class="endpoint" @click="copy(endpoint, 'the endpoint', $el)" title="Copy the endpoint" aria-label="Copy the endpoint">
         <span class="small muted label">Endpoint</span>
@@ -348,79 +349,9 @@
   </template>
 
   <!-- ================= Meter ================= -->
+  <!-- Drawn by Meter in app.js: the chart and table change in place while hovering and brushing. -->
   <template x-if="route === 'meter'">
-    <div>
-      <div class="page-head">
-        <div><h1 class="page-title">Meter</h1><div class="page-meta" x-text="meter ? (meterRange === 'today' ? 'Today up to ' + fmt.clock(now) : 'Since ' + fmt.day(meter.from)) : ''"></div></div>
-        <div class="segmented" role="group" aria-label="Range">
-          <template x-for="r in [['today','Today'],['7d','7 days'],['14d','14 days']]" :key="r[0]"><button :aria-pressed="meterRange === r[0]" @click="meterRange = r[0]; loadMeter()" x-text="r[1]"></button></template>
-        </div>
-      </div>
-      <template x-if="meterError && !meter"><div class="content"><div class="card pane-error"><div><div class="strong">Couldn't load the meter</div><div class="subtle" x-text="meterError"></div></div><button class="btn btn-secondary btn-sm" @click="loadMeter()">Retry</button></div></div></template>
-      <template x-if="meter">
-        <div>
-          <div class="stats">
-            <div class="stat"><div class="k">Tokens</div><div class="v" x-text="fmt.tokens(meter.tokens)"></div><div class="s" x-text="fmt.tokens(meter.input) + ' input · ' + fmt.tokens(meter.output) + ' output'"></div></div>
-            <div class="stat"><div class="k">Requests</div><div class="v" x-text="fmt.int(meter.requests)"></div><div class="s" x-text="fmt.plural(meter.keys, 'key', 'keys') + ' · ' + fmt.plural(meter.accounts, 'account', 'accounts')"></div></div>
-            <div class="stat"><div class="k">API-equivalent cost</div><div class="v" x-text="fmt.usd(meter.usd)"></div><div class="s">At API list price, not what you pay</div></div>
-          </div>
-          <div class="content" style="padding-top:16px">
-            <div class="split" style="grid-template-columns:2fr 1fr">
-              <section class="card">
-                <div class="card-head"><div style="display:flex;gap:10px;align-items:baseline"><span class="card-title">Tokens per day</span><span class="meta">Last 14 days</span></div></div>
-                <div class="chart" role="img" :aria-label="'Tokens per day for the last 14 days, up to ' + fmt.tokens(chart().top)">
-                  <div class="chart-plot">
-                    <div class="chart-grid" aria-hidden="true"><div><span x-text="axis(chart().top)"></span></div><div><span x-text="axis(chart().top / 2)"></span></div><div><span>0</span></div></div>
-                    <div class="chart-cols">
-                      <template x-for="b in chart().bars" :key="b.key"><div class="chart-col" :class="{ 'in-range': b.inRange, today: b.today, empty: !b.tokens }" :title="b.title">
-                        <div class="chart-bar" :style="'height:' + (b.tokens ? Math.max(b.pct, 1.5) : 0) + '%'"><span class="chart-tip num" x-text="fmt.tokens(b.tokens)"></span></div>
-                      </div></template>
-                    </div>
-                  </div>
-                  <div class="chart-labels" aria-hidden="true"><template x-for="b in chart().bars" :key="b.key"><span :class="{ today: b.today }" x-text="b.label"></span></template></div>
-                </div>
-              </section>
-              <section class="card">
-                <div class="card-head"><div style="display:flex;gap:10px;align-items:baseline"><span class="card-title">Cache</span><span class="meta" x-text="fmt.tokens(meter.input) + ' input tokens'"></span></div><div class="reason">A high share means sessions stay on their accounts</div></div>
-                <div style="padding:4px 15px 12px"><span class="stat"><span class="v" x-text="meter.input ? Math.round(meter.cache_read / meter.input * 100) + '%' : '—'"></span></span> <span class="subtle">read from cache</span>
-                  <div class="bar" style="width:100%;margin-top:10px"><i :style="'width:' + (meter.input ? meter.cache_read / meter.input * 100 : 0) + '%'"></i></div></div>
-                <div class="list-row"><span class="legend-dot" style="background:#A1A1A1"></span><span style="flex:1">Cache reads</span><span class="strong num" x-text="fmt.tokens(meter.cache_read)"></span></div>
-                <div class="list-row"><span class="legend-dot" style="background:#6B6B6B"></span><span style="flex:1">Cache writes</span><span class="strong num" x-text="fmt.tokens(meter.cache_write)"></span></div>
-                <div class="list-row"><span class="legend-dot" style="border:1px solid #737373"></span><span style="flex:1">Uncached input</span><span class="strong num" x-text="fmt.tokens(meter.uncached)"></span></div>
-              </section>
-            </div>
-            <div class="split" style="grid-template-columns:2fr 1fr">
-              <section class="card">
-                <div class="card-head"><div style="display:flex;gap:10px;align-items:baseline"><span class="card-title">Cost by model</span><span class="meta" x-text="fmt.plural(meter.costs.reduce((n,p)=>n+p.models.length,0), 'model', 'models')"></span></div><div class="reason">Priced per model at each provider's API list price</div></div>
-                <template x-if="!meter.costs.length"><div class="list-row subtle">No traffic yet. Point a tool at <span class="mono" x-text="endpoint"></span></div></template>
-                <template x-for="p in meter.costs" :key="p.provider"><div>
-                  <div class="list-row"><span class="strong" style="flex:1" x-text="p.name"></span><span class="strong num" x-text="fmt.usd(p.usd)"></span></div>
-                  <template x-for="m in p.models" :key="m.model"><div class="list-row" style="padding-left:39px"><span class="mono ellipsis" style="flex:1" x-text="m.model"></span><span class="bar hide-sm" style="width:180px"><i :style="'width:' + (meter.usd ? m.usd / meter.usd * 100 : 0) + '%'"></i></span><span class="num" style="width:80px;text-align:right" x-text="fmt.usd(m.usd)"></span></div></template>
-                </div></template>
-              </section>
-              <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
-              <section class="card">
-                <div class="card-head"><div style="display:flex;gap:10px;align-items:baseline"><span class="card-title">Requests by account</span></div></div>
-                <template x-for="g in meter.by_account" :key="g.provider"><div>
-                  <div class="list-row"><span class="strong" style="flex:1" x-text="g.name"></span><span class="strong num" x-text="fmt.int(g.requests)"></span></div>
-                  <template x-for="a in g.accounts" :key="a.id"><div class="list-row" style="padding-left:39px"><span class="ellipsis" style="flex:1" x-text="a.label"></span><span class="num" x-text="fmt.int(a.requests)"></span></div></template>
-                </div></template>
-              </section>
-              <section class="card">
-                <div class="card-head"><div style="display:flex;gap:10px;align-items:baseline"><span class="card-title">Web tools</span><span class="meta" x-text="meter.web && (meter.web.searches + meter.web.fetches) ? fmt.tokens(meter.web.tokens) + ' tokens' : ''"></span></div><div class="reason">Searches and page questions from <span class="mono">/mcp</span>, on your subscriptions</div></div>
-                <template x-if="!meter.web || !(meter.web.searches + meter.web.fetches + meter.web.errors)"><div class="list-row subtle">None yet. Settings → Web tools shows how to add them to your apps</div></template>
-                <template x-if="meter.web && (meter.web.searches + meter.web.fetches + meter.web.errors)"><div>
-                  <div class="web-stats"><div><span class="stat"><span class="v num" x-text="fmt.int(meter.web.searches)"></span></span><span class="subtle" x-text="meter.web.searches === 1 ? 'search' : 'searches'"></span></div><div><span class="stat"><span class="v num" x-text="fmt.int(meter.web.fetches)"></span></span><span class="subtle" x-text="meter.web.fetches === 1 ? 'page question' : 'page questions'"></span></div></div>
-                  <template x-for="r in meter.web.by_provider" :key="r.provider"><div class="list-row"><span style="flex:1" x-text="r.name"></span><span class="subtle num" x-text="fmt.plural(r.searches, 'search', 'searches') + ' · ' + fmt.plural(r.fetches, 'page question', 'page questions')"></span></div></template>
-                  <template x-if="meter.web.errors"><div class="list-row subtle" x-text="fmt.plural(meter.web.errors, 'call failed', 'calls failed')"></div></template>
-                </div></template>
-              </section>
-              </div>
-            </div>
-          </div>
-        </div>
-      </template>
-    </div>
+    <div class="mt" x-init="mountMeter($el)"></div>
   </template>
 
   <!-- ================= Sources ================= -->
@@ -434,9 +365,9 @@
         <template x-if="pool">
           <section class="card">
             <div class="card-head"><span class="card-title">Connected</span></div>
-            <div class="scroll-x"><table class="grid"><thead><tr><th>Source</th><th>Connection</th><th class="r">Accounts</th></tr></thead><tbody>
-              <template x-for="g in pool.groups" :key="g.provider"><tr><td class="strong" x-text="g.name"></td><td class="subtle" x-text="fmt.plural(g.accounts.length, 'account', 'accounts')"></td><td class="r" x-text="g.accounts.length"></td></tr></template>
-              <template x-for="s in pool.others" :key="s.id"><tr class="clickable" @click="openDrawer(s.id)"><td class="strong" x-text="s.provider === 'openai' ? s.label : PROVIDERS[s.provider]?.name"></td><td class="subtle" x-text="s.provider === 'openai' ? (s.base_url || s.detail) : [...new Set([s.label, s.plan || s.detail].filter(Boolean))].join(' · ')"></td><td class="r">1</td></tr></template>
+            <div class="scroll-x"><table class="grid"><thead><tr><th>Source</th><th>Connection</th><th class="r">Accounts</th><th class="usage-col">Last 30 days</th></tr></thead><tbody>
+              <template x-for="g in pool.groups" :key="g.provider"><tr><td class="strong" x-text="g.name"></td><td class="subtle" x-text="fmt.plural(g.accounts.length, 'account', 'accounts')"></td><td class="r" x-text="g.accounts.length"></td><td class="usage-col" x-html="usageCell('provider', g.provider)"></td></tr></template>
+              <template x-for="s in pool.others" :key="s.id"><tr class="clickable" @click="openDrawer(s.id)"><td class="strong" x-text="s.provider === 'openai' ? s.label : PROVIDERS[s.provider]?.name"></td><td class="subtle" x-text="s.provider === 'openai' ? (s.base_url || s.detail) : [...new Set([s.label, s.plan || s.detail].filter(Boolean))].join(', ')"></td><td class="r">1</td><td class="usage-col" @click.stop x-html="usageCell('account', s.id)"></td></tr></template>
             </tbody></table></div>
           </section>
         </template>
@@ -452,12 +383,13 @@
           <template x-if="modelsError && !models"><div class="pane-error"><div class="subtle" x-text="modelsError"></div><button class="btn btn-secondary btn-sm" @click="loadSources()">Retry</button></div></template>
           <template x-if="models && !models.models.length"><div class="list-row subtle">Add an account to see the models it serves</div></template>
           <template x-if="models && models.models.length">
-            <div class="scroll-x"><table class="grid"><thead><tr><th>Model ID</th><th>Served by</th><th class="r">Context</th><th>Reasoning effort</th><th>Input</th><th class="r">On</th><th></th></tr></thead><tbody>
+            <div class="scroll-x"><table class="grid"><thead><tr><th>Model ID</th><th>Served by</th><th class="usage-col">Last 30 days</th><th class="r">Context</th><th>Reasoning effort</th><th>Input</th><th class="r">On</th><th></th></tr></thead><tbody>
               <template x-for="m in filteredModels().slice(0, 400)" :key="m.id"><tr :class="!m.enabled && 'row-off'">
                 <td class="mono strong" x-text="m.id"></td>
                 <td><span x-text="m.served_by"></span><template x-if="m.fallback"><span class="muted" x-text="', then ' + m.fallback"></span></template></td>
+                <td class="usage-col" x-html="usageCell('model', m.id)"></td>
                 <td class="r subtle" x-text="m.context_length ? fmt.tokens(m.context_length) : '—'"></td>
-                <td class="subtle" x-text="m.efforts && m.efforts.length ? m.efforts.join(' · ') : '—'"></td>
+                <td class="subtle" x-text="m.efforts && m.efforts.length ? m.efforts.join(', ') : '—'"></td>
                 <td class="subtle" x-text="m.input && m.input.length ? m.input.map(s => s[0].toUpperCase()+s.slice(1)).join(', ') : 'Text'"></td>
                 <td class="r"><span class="switch-hit"><button class="switch" role="switch" :aria-checked="m.enabled ? 'true' : 'false'" :aria-label="(m.enabled ? 'Turn off ' : 'Turn on ') + m.id" @click="setModel(m, !m.enabled)"></button></span></td>
                 <td class="r"><button class="btn-icon" @click="copy(m.id, m.id, $el)" x-html="icon('copy')" :aria-label="'Copy ' + m.id"></button></td>
@@ -599,6 +531,11 @@
               <div class="head"><div class="t">Request trace</div><div class="d">Traces show under <a href="#/log">Log → Server log</a>. They never contain tokens or keys</div></div>
               <div class="card"><div class="setting-row"><div class="name">Trace requests</div><div class="desc">Shows how a request was routed and what came back</div>
                 <div class="segmented"><template x-for="t in [['off','Off'],['errors','On failure'],['always','Always']]" :key="t[0]"><button :aria-pressed="settings.trace === t[0]" @click="saveSetting({trace: t[0]})" x-text="t[1]"></button></template></div></div></div>
+            </div>
+            <div class="setting-section">
+              <div class="head"><div class="t">Usage history</div><div class="d">Every request Mainspring served, for the Meter, Failed requests and each key's usage</div></div>
+              <div class="card"><div class="setting-row"><div class="name">Keep usage history</div><div class="desc" x-text="settings.usage_retain_days ? 'Requests older than this are deleted' : 'Nothing is deleted'"></div>
+                <select class="input" style="width:120px;height:32px" aria-label="Keep usage history" @change="setUsageRetention(+$event.target.value, $event.target)"><template x-for="d in [0,30,90,180,365]" :key="d"><option :value="d" x-text="d === 0 ? 'Forever' : (d === 365 ? '1 year' : d + ' days')" :selected="(settings.usage_retain_days || 0) === d"></option></template></select></div></div>
             </div>
             <div class="setting-section">
               <div class="head"><div class="t">Keys</div><div class="d">What tools holding a Mainspring key can see</div></div>

@@ -23,4 +23,4 @@ Revoking a key refuses it from then on. Its live sessions end at their next requ
 
 ## What keys can see
 
-With **Share pool with keys** on (**Settings → Keys**, on by default), tools holding a key can see which account served each answer and every account's limits. Turn it off to keep account emails in the panel. [Your usage in other tools](usage.md) covers what reads it.
+With **Share pool with keys** on (**Settings → Keys**, on by default), tools holding a key can see which account served each answer and every account's limits. Turn it off to keep account emails in the panel. [Limits in other tools](usage.md#limits-in-other-tools) covers what reads it.

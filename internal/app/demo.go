@@ -147,7 +147,9 @@ func SeedDemo(b *Booted) error {
 		r.SeedSession(sess)
 	}
 
-	// Usage over the last 14 days.
+	// Usage over the last 75 days, so 30 days, 90 days and All have a shape:
+	// busier on weekdays and lately, a few quiet days, one spike, and the odd
+	// request that failed.
 	rng := rand.New(rand.NewSource(7))
 	type mix struct {
 		p     domain.ProviderID
@@ -167,12 +169,29 @@ func SeedDemo(b *Booted) error {
 		total += m.w
 	}
 	keys := []string{keyIDs["macbook"], keyIDs["mini"], keyIDs["devbox"], keyIDs["t3code"]}
-	for day := 9; day >= 0; day-- {
-		n := 260 + rng.Intn(220)
-		if day == 0 {
-			n = int(float64(now.Hour()*60+now.Minute()) / (24 * 60) * 1700)
-		}
+	errs := []struct {
+		status  int
+		message string
+	}{
+		{529, "the provider answered 529: Overloaded"},
+		{502, "the provider answered 502: Bad Gateway"},
+		{0, "the answer stopped before it finished: upstream connection reset"},
+	}
+	for day := 74; day >= 0; day-- {
 		dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, -day)
+		n := (260 + rng.Intn(220)) * (150 - day) / 150
+		if wd := dayStart.Weekday(); wd == time.Saturday || wd == time.Sunday {
+			n = n * 2 / 5
+		}
+		switch day {
+		case 12, 31, 47, 66:
+			n = 10 + rng.Intn(25)
+		case 19:
+			n = 1000 + rng.Intn(200)
+		}
+		if day == 0 {
+			n = int(float64(now.Hour()*60+now.Minute()) / (24 * 60) * 420)
+		}
 		for i := 0; i < n; i++ {
 			pick := rng.Intn(total)
 			var m mix
@@ -196,9 +215,15 @@ func SeedDemo(b *Booted) error {
 				prompt += cache
 			}
 			usd := hub.Prices.Estimate(pp, m.model, store.PriceUsage{Input: prompt, Output: out, CacheRead: cache, CacheWrite: 800})
-			_ = hub.Usage.Record(domain.UsageEvent{TS: ts, KeyID: keys[rng.Intn(len(keys))], CredentialID: m.cred, Provider: m.p, Model: m.model,
+			ev := domain.UsageEvent{TS: ts, KeyID: keys[rng.Intn(len(keys))], CredentialID: m.cred, Provider: m.p, Model: m.model,
 				Inbound: domain.InboundClaudeMessages, PromptTokens: prompt, CompletionTokens: out, CacheReadTokens: cache, CacheWriteTokens: 800,
-				LatencyMs: 2000, Status: "ok", USD: usd})
+				LatencyMs: int64(1200 + rng.Intn(5000)), Status: "ok", USD: usd}
+			if day > 0 && rng.Intn(150) == 0 {
+				e := errs[rng.Intn(len(errs))]
+				ev = domain.UsageEvent{TS: ts, KeyID: ev.KeyID, CredentialID: m.cred, Provider: m.p, Model: m.model, Inbound: ev.Inbound,
+					LatencyMs: int64(800 + rng.Intn(20000)), Status: "error", ErrorStatus: e.status, ErrorMessage: e.message}
+			}
+			_ = hub.Usage.Record(ev)
 		}
 		// Web tools: a few dozen searches and page questions a day, on Claude and Codex.
 		for i := 0; i < 20+rng.Intn(30); i++ {

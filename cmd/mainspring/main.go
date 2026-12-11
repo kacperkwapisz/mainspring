@@ -78,7 +78,7 @@ func main() {
 	go func() {
 		t := time.NewTicker(6 * time.Hour)
 		for range t.C {
-			_, _ = booted.Hub.Usage.Purge()
+			_, _ = app.PurgeUsage(booted.Hub)
 		}
 	}()
 	go func() {

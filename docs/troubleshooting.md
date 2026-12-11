@@ -35,6 +35,8 @@ During one, the Pool and Log pages show it with a link to the status page, the f
 
 Every account of that provider hit a limit. `Retry-After` says when the first one is back. Add another account, or use a model from another provider until then.
 
+When some of those accounts also need signing in again, the message says how many ("every Claude account is resting or signed out: 2 need signing in again in Mainspring"). Waiting won't bring those back; sign them in again on the Pool page. When every account that's left needs signing in, the answer is `503` with no `Retry-After`, because nothing comes back by waiting.
+
 ## `429` daily token cap reached
 
 The key's daily cap is used up. It resets at midnight in the timezone under **Settings → Timezone**, or raise the cap on the Keys page.

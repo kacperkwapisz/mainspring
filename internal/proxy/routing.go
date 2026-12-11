@@ -217,21 +217,53 @@ func passthroughHeaders(h http.Header) http.Header {
 	return out
 }
 
-// allResting is the answer when every account of a provider is cooling or out.
-func allResting(req Request, p domain.ProviderID, model string, backAt int64) Result {
-	hint := "add another account, or wait for one to reset"
+// allResting is the answer when no account of a provider can serve right now.
+// Accounts that need signing in again have no reset time and won't come back
+// on their own, so the answer names them: a client told only "back at 23:40"
+// waits for an account that only a fresh sign-in brings back.
+func allResting(req Request, p domain.ProviderID, model string, backAt int64, signedOut int) Result {
+	name := providerName(p)
 	header := http.Header{}
+	back := ""
 	if backAt > 0 {
 		wait := (backAt - time.Now().UnixMilli() + 999) / 1000
 		if wait < 1 {
 			wait = 1
 		}
 		header.Set("Retry-After", strconv.FormatInt(wait, 10))
-		hint = "the first one is back at " + time.UnixMilli(backAt).Format("15:04") + " (in " + humanWait(wait) + ")"
+		back = time.UnixMilli(backAt).Format("15:04") + " (in " + humanWait(wait) + ")"
 	}
-	res := failOut(req, 429, httpx.KindCap, string(p), model, "every "+providerName(p)+" account is resting", hint)
+	need := strconv.Itoa(signedOut) + " need"
+	if signedOut == 1 {
+		need = "1 needs"
+	}
+	var res Result
+	switch {
+	case signedOut > 0 && back != "":
+		res = failOut(req, 429, httpx.KindCap, string(p), model, "every "+name+" account is resting or signed out",
+			need+" signing in again in Mainspring, and the first resting one is back at "+back)
+	case signedOut > 0:
+		// Nothing comes back by waiting, so this isn't a 429 with a retry time.
+		res = failOut(req, 503, httpx.KindNoCredential, string(p), model, "no "+name+" account can serve: "+need+" signing in again",
+			"sign them in again on Mainspring's Pool page")
+	case back != "":
+		res = failOut(req, 429, httpx.KindCap, string(p), model, "every "+name+" account is resting", "the first one is back at "+back)
+	default:
+		res = failOut(req, 429, httpx.KindCap, string(p), model, "every "+name+" account is resting", "add another account, or wait for one to reset")
+	}
 	res.Header = header
 	return res
+}
+
+// signedOutCount counts the credentials that need a fresh sign-in.
+func signedOutCount(hub *Hub, creds []domain.Credential) int {
+	n := 0
+	for _, c := range creds {
+		if hub.router().Get(c.ID).NeedsSignIn {
+			n++
+		}
+	}
+	return n
 }
 
 func humanWait(sec int64) string {

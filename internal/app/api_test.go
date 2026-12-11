@@ -210,6 +210,43 @@ func TestAPISettingsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAPIUsageRetention(t *testing.T) {
+	b := bootAPI(t)
+	_, out := apiCall(t, b, http.MethodGet, "/api/settings", nil)
+	if out["usage_retain_days"].(float64) != 0 {
+		t.Fatalf("usage is kept forever by default: %v", out["usage_retain_days"])
+	}
+	old := time.Now().Add(-100 * 24 * time.Hour).UnixMilli()
+	for _, ts := range []int64{old, time.Now().UnixMilli()} {
+		if err := b.Hub.Usage.Record(domain.UsageEvent{TS: ts, Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundOpenAIChat, Status: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, _ := PurgeUsage(b.Hub); n != 0 {
+		t.Fatalf("purge with retention off deleted %d", n)
+	}
+	code, out := apiCall(t, b, http.MethodPut, "/api/settings", map[string]any{"usage_retain_days": 90})
+	if code != 200 || out["usage_retain_days"].(float64) != 90 {
+		t.Fatalf("%d %v", code, out)
+	}
+	// The purge runs in the background; give it up to 2 s.
+	var left int
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		_ = b.DB.SQL.QueryRow(`SELECT COUNT(*) FROM usage_events`).Scan(&left)
+		if left == 1 || time.Now().After(deadline) {
+			break
+		}
+	}
+	if left != 1 {
+		t.Fatalf("turning retention on deletes older usage straight away: %d left", left)
+	}
+	for _, bad := range []any{7, 90.5, -1, "90"} {
+		if code, _ := apiCall(t, b, http.MethodPut, "/api/settings", map[string]any{"usage_retain_days": bad}); code != 400 {
+			t.Fatalf("%v must fail", bad)
+		}
+	}
+}
+
 func TestAPITimezoneSetting(t *testing.T) {
 	b := bootAPI(t)
 	if proxy.Zone(b.Hub) != time.UTC {

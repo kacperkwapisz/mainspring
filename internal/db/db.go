@@ -81,11 +81,37 @@ var migrations = []string{
      code_hash TEXT NOT NULL,
      created_at INTEGER NOT NULL
    )`,
+	// Usage summed per quarter hour and dimension, kept up to date by
+	// UsageStore.Record, so the Meter can read any range without scanning every
+	// request. A quarter never spans two local days: every UTC offset is a
+	// multiple of 15 minutes.
+	`CREATE TABLE IF NOT EXISTS usage_quarters (
+     q INTEGER NOT NULL,
+     provider TEXT NOT NULL,
+     model TEXT NOT NULL,
+     credential_id TEXT NOT NULL DEFAULT '',
+     key_id TEXT NOT NULL DEFAULT '',
+     inbound TEXT NOT NULL DEFAULT '',
+     requests INTEGER NOT NULL DEFAULT 0,
+     prompt_tokens INTEGER NOT NULL DEFAULT 0,
+     completion_tokens INTEGER NOT NULL DEFAULT 0,
+     cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+     cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+     usd REAL NOT NULL DEFAULT 0,
+     errors INTEGER NOT NULL DEFAULT 0,
+     latency_ms INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (q, provider, model, credential_id, key_id, inbound)
+   ) WITHOUT ROWID`,
 }
 
 // dataMigrations rewrite existing rows. Each runs once: SQLite's
 // user_version counts how many have been applied, and a migration and its
 // version bump share one transaction. Append only; never reorder.
+//
+// usage_quarters holds sums of usage_events. A migration that rewrites
+// usage_events must also rebuild those sums: put
+// DELETE FROM settings WHERE key = 'usage.quartersBuilt' in the same
+// migration, and the usage store rebuilds usage_quarters on the next start.
 var dataMigrations = []string{
 	// Rows from before the meter read the provider's own usage stored
 	// OpenAI-style providers' prompt_tokens with the cached tokens included.
@@ -140,9 +166,16 @@ func Open(path string) (*DB, error) {
 			}
 		}
 	}
-	dsn := path
+	// Per-connection settings go in the DSN so every pooled connection gets
+	// them. busy_timeout: writers wait for each other instead of failing.
+	// cache_size (KiB when negative): room for the Meter's usage_quarters
+	// scan, which is larger than SQLite's 8 MiB default after a year of
+	// heavy use and thrashed it, reading every page from disk again (about
+	// 400 ms instead of 100 for a year). Pages are only kept as they're read.
+	const perConn = "_pragma=busy_timeout(5000)&_pragma=cache_size(-32768)"
+	dsn := path + "?" + perConn
 	if path == ":memory:" {
-		dsn = "file:hub?mode=memory&cache=shared"
+		dsn = "file:hub?mode=memory&cache=shared&" + perConn
 	}
 	sqlDB, err := sql.Open("sqlite", dsn)
 	if err != nil {

@@ -73,7 +73,7 @@ func Images(ctx context.Context, hub *Hub, key domain.LocalKey, headers map[stri
 	router := hub.router()
 	creds, backAt := imageCandidates(router, p, all, route.SessionKey(headers, nil, key.ID))
 	if len(creds) == 0 {
-		res := allResting(req, p, model, backAt)
+		res := allResting(req, p, model, backAt, signedOutCount(hub, all))
 		recordFail(hub, req, p, model, "", started, res)
 		return res, nil
 	}

@@ -2,6 +2,14 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.12.0] - 2026-12-11
+
+- A new Meter. A chart of every day leads the page: switch it between tokens, cost and requests, and drag across it to look at any span. Under it, one table lists usage by model, account, key, app or day, with trends, cache, failures, latency and the change from the span before. Click a row to narrow the whole page to it, and export what you see as CSV. Ranges go up to all your history.
+- Usage history is kept for good. Mainspring used to delete requests older than 90 days; now **Settings → Usage history** decides, and it keeps everything unless you pick 30, 90, 180 or 365 days.
+- Screenshot mode, at the bottom of the sidebar, blurs account emails, keys, your address, your tailnet and IP addresses, so you can share a screenshot of the panel. Copy still copies the real values.
+- Sources shows how much each model and source was used in the last 30 days, with a link to its usage on the Meter.
+- When no account of a provider can serve, the error now counts the accounts that need signing in again, instead of only saying when the first resting one is back. When signing in again is the only way back, clients get `503` instead of a `429` they'd wait out.
+
 ## [1.11.0] - 2026-12-06
 
 - When a Claude limit that covers only some models runs out, like the weekly Fable limit, only that model rests on the account. The account keeps serving other models instead of resting for days. Its page lists each resting model and when it's back.

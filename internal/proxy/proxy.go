@@ -115,6 +115,7 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 	var lastHop hop
 	var restingUntil int64
 	restingProvider := domain.ProviderID("")
+	restingSignedOut := 0
 	attempted := false
 	firstByte := false
 	routeName := string(req.Inbound)
@@ -149,11 +150,9 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 		candidates, backAt := router.OrderFor(hop.Provider, all, sessionKey, hop.Model)
 		if len(candidates) == 0 {
 			tr.Add("%s: every account is resting", hop.Provider)
-			if restingUntil == 0 || (backAt > 0 && backAt < restingUntil) {
+			if restingProvider == "" || restingUntil == 0 || (backAt > 0 && backAt < restingUntil) {
 				restingUntil, restingProvider = backAt, hop.Provider
-			}
-			if restingProvider == "" {
-				restingProvider = hop.Provider
+				restingSignedOut = signedOutCount(hub, all)
 			}
 			noteAllOut(hub, hop.Provider, backAt)
 			last = provider.ExecuteResult{OK: false, Status: 429, Retryable: true, Message: "every " + providerName(hop.Provider) + " account is resting"}
@@ -296,7 +295,7 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 		lastHop = chain[0]
 	}
 	if restingProvider != "" && (last.Status == 429 || !attempted) {
-		res := allResting(req, restingProvider, lastHop.Model, restingUntil)
+		res := allResting(req, restingProvider, lastHop.Model, restingUntil, restingSignedOut)
 		recordFail(hub, req, lastHop.Provider, lastHop.Model, "", started, res)
 		return res, nil
 	}

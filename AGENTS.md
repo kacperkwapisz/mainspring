@@ -27,6 +27,8 @@ Base style: `dense-neutral` (dark values), adapted below. Rules come from the `d
   - `--tst-radius: 14px`, `--tst-bg: var(--color-surface-hover)`, `--tst-fg: var(--color-text-strong)`.
   - Sound off.
   - Used only for one-off actions finishing or failing.
+- **Meter:** a time chart leads (bars stacked by the top 4 models in greys, drag to pick a span, click a bar for one day), with the stat strip under it and one sortable table you drill into (group by model, account, key, app or day). Chosen over a calendar/heatmap page and per-account small multiples (December 2026 prototypes). The calendar returns later as a shareable image, not a panel page.
+- **Screenshot mode:** sensitive text (emails, keys, addresses, tailnet, IPs) is blurred with made-up text of the same shape underneath. Not `example.com` stand-ins: those make screenshots look fake.
 - **Panel sign-in:** WebAuthn only, with no password.
   - Security keys are registered as non-discoverable FIDO2 credentials (`residentKey: discouraged`, `cross-platform`, hint `security-key`), so they don't use a YubiKey passkey slot.
   - Passkeys are the secondary option.

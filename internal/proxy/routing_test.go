@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -105,6 +106,36 @@ func TestEveryAccountRestingReturns429WithRetryAfter(t *testing.T) {
 	ra, _ := strconv.Atoi(res.Header.Get("Retry-After"))
 	if ra < 2990 || ra > 3001 {
 		t.Fatalf("retry-after %d", ra)
+	}
+}
+
+func TestSignedOutAccountsAreNamedWhenNothingServes(t *testing.T) {
+	hub, d := testHub(t, claudeOnly(func(domain.Credential) provider.ExecuteResult { return okClaude() }, nil))
+	defer d.Close()
+	save(hub, "a")
+	save(hub, "b")
+	save(hub, "c")
+	hub.Router.RateLimited("a", routeLimit(time.Now().Add(50*time.Minute).UnixMilli()))
+	hub.Router.MarkSignIn("b", "refresh token rejected")
+	hub.Router.MarkSignIn("c", "refresh token rejected")
+
+	// Some rest, some are signed out: still a 429 with the retry time, and the
+	// sign-ins are named so nobody only waits.
+	res := call(t, hub, nil)
+	raw, _ := json.Marshal(res.Body)
+	body := string(raw)
+	if res.Status != 429 || res.Header.Get("Retry-After") == "" || !strings.Contains(body, "resting or signed out") || !strings.Contains(body, "2 need signing in again") {
+		t.Fatalf("%d %s", res.Status, body)
+	}
+
+	// Only signed-out accounts: waiting won't help, so no 429 and no retry time.
+	hub.Router.ClearCooldown("a")
+	hub.Router.MarkSignIn("a", "refresh token rejected")
+	res = call(t, hub, nil)
+	raw, _ = json.Marshal(res.Body)
+	body = string(raw)
+	if res.Status != 503 || res.Header.Get("Retry-After") != "" || !strings.Contains(body, "3 need signing in again") {
+		t.Fatalf("%d %s", res.Status, body)
 	}
 }
 

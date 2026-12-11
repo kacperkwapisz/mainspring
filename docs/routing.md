@@ -44,7 +44,7 @@ Some Claude limits cover only some models, such as the weekly Fable limit. When 
 
 Claude's advisor results only work on the account that produced them. When Claude refuses a moved session's request because of them, Mainspring sends it again once, on the same account, without the advisor calls and results. Claude Code does this itself, so its requests come back to it as Claude answered.
 
-If every account of a provider is resting, or resting for the model asked for, clients get `429` with `Retry-After` set to when the first one is back.
+If every account of a provider is resting, or resting for the model asked for, clients get `429` with `Retry-After` set to when the first one is back. Accounts waiting for you to sign in again have no time to wait for, so the message counts them, and when they're all that's left clients get `503` instead.
 
 Live promo credits on a Claude account show up as extra rows under its limits. They never stop the account from serving.
 

@@ -5,6 +5,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,191 +24,701 @@ const dayMillis = 24 * 60 * 60 * 1000
 
 // ---- Meter ----
 
-func meterView(hub *proxy.Hub, rng string, loc *time.Location) map[string]any {
-	days := 1
-	switch rng {
-	case "7d":
-		days = 7
-	case "14d":
-		days = 14
+// meterRanges are the spans the Meter offers, in days ending today. "all"
+// starts at the first day with usage.
+var meterRanges = map[string]int{"today": 1, "7d": 7, "30d": 30, "90d": 90}
+
+// meterNow is the clock the Meter reads; tests set it to a fixed time.
+var meterNow = time.Now
+
+// meterMaxDays caps a custom span, so a mistyped year can't ask for centuries.
+const meterMaxDays = 3660
+
+// meterDims are what the Meter filters and groups by, in the order the
+// response lists its filters.
+var meterDims = []string{"provider", "model", "account", "key", "app"}
+
+// appLabels name each inbound API the way the panel shows it.
+var appLabels = map[string]string{
+	"claude.messages":  "Anthropic Messages",
+	"openai.chat":      "Chat Completions",
+	"openai.responses": "Responses",
+	"mcp.web_search":   "Web search",
+	"mcp.web_fetch":    "Web fetch",
+}
+
+const quarterMillis = 15 * 60 * 1000
+
+type meterTotals struct {
+	Requests     int64   `json:"requests"`
+	Input        int64   `json:"input"`
+	Uncached     int64   `json:"uncached"`
+	CacheRead    int64   `json:"cache_read"`
+	CacheWrite   int64   `json:"cache_write"`
+	Output       int64   `json:"output"`
+	Tokens       int64   `json:"tokens"`
+	USD          float64 `json:"usd"`
+	Errors       int64   `json:"errors"`
+	AvgLatencyMs int64   `json:"avg_latency_ms"`
+	latency      int64   // summed, for the average
+}
+
+func (t *meterTotals) add(r *store.QuarterRow) {
+	t.Requests += r.Requests
+	t.Uncached += r.PromptTokens
+	t.CacheRead += r.CacheReadTokens
+	t.CacheWrite += r.CacheWriteTokens
+	t.Output += r.CompletionTokens
+	t.USD += r.USD
+	t.Errors += r.Errors
+	t.latency += r.LatencyMs
+}
+
+// done fills in the derived fields once everything is added.
+func (t meterTotals) done() meterTotals {
+	t.Input = proxy.InputTokens(t.Uncached, t.CacheRead, t.CacheWrite)
+	t.Tokens = t.Input + t.Output
+	if t.Requests > 0 {
+		t.AvgLatencyMs = (t.latency + t.Requests/2) / t.Requests
+	}
+	return t
+}
+
+func (t meterTotals) donePtr() *meterTotals { d := t.done(); return &d }
+
+// meterPoint is one bucket of a row's trend.
+type meterPoint struct {
+	Tokens   int64   `json:"tokens"`
+	USD      float64 `json:"usd"`
+	Requests int64   `json:"requests"`
+	Errors   int64   `json:"errors"`
+}
+
+func (p *meterPoint) add(r *store.QuarterRow) {
+	p.Tokens += proxy.InputTokens(r.PromptTokens, r.CacheReadTokens, r.CacheWriteTokens) + r.CompletionTokens
+	p.USD += r.USD
+	p.Requests += r.Requests
+	p.Errors += r.Errors
+}
+
+// meterModelPoint is one model's share of a chart bucket.
+type meterModelPoint struct {
+	Tokens   int64   `json:"tokens"`
+	USD      float64 `json:"usd"`
+	Requests int64   `json:"requests"`
+}
+
+type meterBucket struct {
+	Start  string                     `json:"start"`
+	Label  string                     `json:"label"`
+	Totals meterTotals                `json:"totals"`
+	Models map[string]meterModelPoint `json:"models"`
+	tot    meterTotals
+}
+
+type meterRow struct {
+	ID       string       `json:"id"`
+	Label    string       `json:"label"`
+	Detail   string       `json:"detail"`
+	Provider string       `json:"provider"`
+	Totals   meterTotals  `json:"totals"`
+	Previous *meterTotals `json:"previous"`
+	Trend    []meterPoint `json:"trend"` // null for day rows, which are buckets themselves
+}
+
+type meterFilter struct {
+	Dim   string `json:"dim"`
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+type meterPrevious struct {
+	From   string      `json:"from"`
+	To     string      `json:"to"`
+	Totals meterTotals `json:"totals"`
+}
+
+type meterResponse struct {
+	Range       string                `json:"range"`
+	From        string                `json:"from"`
+	To          string                `json:"to"`
+	Today       string                `json:"today"`
+	TZ          string                `json:"tz"` // the instance timezone the days are in
+	FirstDay    string                `json:"first_day"`
+	Bucket      string                `json:"bucket"`
+	Now         int64                 `json:"now"`
+	Filters     []meterFilter         `json:"filters"`
+	Totals      meterTotals           `json:"totals"`
+	Previous    *meterPrevious        `json:"previous"`
+	ChartModels []string              `json:"chart_models"`
+	Series      []meterBucket         `json:"series"`
+	Groups      map[string][]meterRow `json:"groups"`
+}
+
+// meterBadRequest is a query the Meter can't answer, as opposed to a
+// database error.
+type meterBadRequest struct{ error }
+
+// meterQuery is what the panel asked for: a span of whole local days and
+// exact-match filters. A filter value of "" means "none" (no account, no key).
+type meterQuery struct {
+	rng      string
+	from, to time.Time // local midnights, both days included
+	filters  map[string]string
+}
+
+// dayNumber counts calendar days, so differences ignore DST changes.
+func dayNumber(t time.Time) int64 {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86400
+}
+
+func midnight(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+const dayLayout = "2006-01-02"
+
+// meterDayPattern is the shape of a from or to day, checked before parsing so
+// a well-formed but impossible date gets its own message.
+var meterDayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// parseMeterDay reads a from or to day in loc.
+func parseMeterDay(name, raw string, loc *time.Location) (time.Time, error) {
+	if !meterDayPattern.MatchString(raw) {
+		return time.Time{}, fmt.Errorf("write %s as YYYY-MM-DD", name)
+	}
+	d, err := time.ParseInLocation(dayLayout, raw, loc)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s is %s, and that date doesn't exist", name, raw)
+	}
+	return d, nil
+}
+
+// parseMeterQuery reads range, from/to and the filters. firstDay is the first
+// local day with usage, or today when there's none.
+func parseMeterQuery(v url.Values, today, firstDay time.Time) (meterQuery, error) {
+	q := meterQuery{rng: v.Get("range"), filters: map[string]string{}}
+	loc := today.Location()
+	fromRaw, toRaw := v.Get("from"), v.Get("to")
+	if (fromRaw == "") != (toRaw == "") {
+		return q, fmt.Errorf("send both from and to, or neither")
+	}
+	custom := fromRaw != ""
+	if _, known := meterRanges[q.rng]; !known && q.rng != "" && q.rng != "all" && !(custom && q.rng == "custom") {
+		return q, fmt.Errorf("range must be today, 7d, 30d, 90d or all")
+	}
+	switch {
+	case custom:
+		from, err := parseMeterDay("from", fromRaw, loc)
+		if err != nil {
+			return q, err
+		}
+		to, err := parseMeterDay("to", toRaw, loc)
+		if err != nil {
+			return q, err
+		}
+		if from.After(to) {
+			return q, fmt.Errorf("from is after to")
+		}
+		if dayNumber(to)-dayNumber(from)+1 > meterMaxDays {
+			return q, fmt.Errorf("pick a span of %d days or fewer", meterMaxDays)
+		}
+		q.rng, q.from, q.to = "custom", from, to
+	case q.rng == "all":
+		// All history, but no longer than a custom span may be.
+		q.from, q.to = firstDay, today
+		if oldest := today.AddDate(0, 0, -(meterMaxDays - 1)); q.from.Before(oldest) {
+			q.from = oldest
+		}
+		if q.from.After(today) {
+			q.from = today
+		}
 	default:
-		rng = "today"
-	}
-	from := startOfDayAgo(loc, days-1)
-	byProvider, _ := hub.Usage.GroupFrom(from, "provider")
-	var input, output, cacheRead, cacheWrite, requests int64
-	var usd float64
-	for _, b := range byProvider {
-		input += proxy.InputTokens(b.PromptTokens, b.CacheReadTokens, b.CacheWriteTokens)
-		output += b.CompletionTokens
-		cacheRead += b.CacheReadTokens
-		cacheWrite += b.CacheWriteTokens
-		requests += b.Requests
-		usd += b.USD
-	}
-	// Cost by model, grouped by provider.
-	byModel, _ := hub.Usage.GroupFrom(from, "provider_model")
-	type modelRow struct {
-		Model    string  `json:"model"`
-		USD      float64 `json:"usd"`
-		Requests int64   `json:"requests"`
-		Tokens   int64   `json:"tokens"`
-	}
-	type providerRow struct {
-		Provider domain.ProviderID `json:"provider"`
-		Name     string            `json:"name"`
-		USD      float64           `json:"usd"`
-		Requests int64             `json:"requests"`
-		Models   []modelRow        `json:"models"`
-	}
-	prov := map[domain.ProviderID]*providerRow{}
-	for _, b := range byModel {
-		parts := strings.SplitN(b.Key, "|", 2)
-		if len(parts) != 2 {
-			continue
-		}
-		p := domain.ProviderID(parts[0])
-		row := prov[p]
-		if row == nil {
-			row = &providerRow{Provider: p, Name: providerName(p), Models: []modelRow{}}
-			prov[p] = row
-		}
-		tokens := proxy.InputTokens(b.PromptTokens, b.CacheReadTokens, b.CacheWriteTokens) + b.CompletionTokens
-		row.Models = append(row.Models, modelRow{Model: parts[1], USD: b.USD, Requests: b.Requests, Tokens: tokens})
-		row.USD += b.USD
-		row.Requests += b.Requests
-	}
-	costs := []providerRow{}
-	for _, r := range prov {
-		sort.Slice(r.Models, func(i, j int) bool { return r.Models[i].USD > r.Models[j].USD })
-		costs = append(costs, *r)
-	}
-	sort.Slice(costs, func(i, j int) bool { return costs[i].USD > costs[j].USD })
-
-	// Requests by account, grouped by provider.
-	byCred, _ := hub.Usage.GroupFrom(from, "credential_id")
-	creds, _ := hub.Vault.List()
-	credByID := map[string]domain.Credential{}
-	for _, c := range creds {
-		credByID[c.ID] = c
-	}
-	type accountRow struct {
-		ID       string  `json:"id"`
-		Label    string  `json:"label"`
-		Detail   string  `json:"detail,omitempty"`
-		Requests int64   `json:"requests"`
-		USD      float64 `json:"usd"`
-	}
-	type accountGroup struct {
-		Provider domain.ProviderID `json:"provider"`
-		Name     string            `json:"name"`
-		Requests int64             `json:"requests"`
-		Accounts []accountRow      `json:"accounts"`
-	}
-	ag := map[domain.ProviderID]*accountGroup{}
-	for _, b := range byCred {
-		c, ok := credByID[b.Key]
+		days, ok := meterRanges[q.rng]
 		if !ok {
+			q.rng, days = "today", 1
+		}
+		q.from, q.to = today.AddDate(0, 0, -(days-1)), today
+	}
+	for _, dim := range meterDims {
+		val := strings.TrimSpace(v.Get(dim))
+		if val == "" {
 			continue
 		}
-		g := ag[c.Provider]
-		if g == nil {
-			g = &accountGroup{Provider: c.Provider, Name: providerName(c.Provider), Accounts: []accountRow{}}
-			ag[c.Provider] = g
+		if val == "none" && (dim == "account" || dim == "key") {
+			val = ""
 		}
-		g.Accounts = append(g.Accounts, accountRow{ID: c.ID, Label: c.Label, Requests: b.Requests, USD: b.USD})
-		g.Requests += b.Requests
+		q.filters[dim] = val
 	}
-	accounts := []accountGroup{}
-	for _, g := range ag {
-		sort.Slice(g.Accounts, func(i, j int) bool { return g.Accounts[i].Requests > g.Accounts[j].Requests })
-		accounts = append(accounts, *g)
-	}
-	sort.Slice(accounts, func(i, j int) bool { return accounts[i].Requests > accounts[j].Requests })
+	return q, nil
+}
 
-	// Web tools: searches and page reads through /mcp, by provider.
-	type webRow struct {
-		Provider domain.ProviderID `json:"provider"`
-		Name     string            `json:"name"`
-		Searches int64             `json:"searches"`
-		Fetches  int64             `json:"fetches"`
-		Errors   int64             `json:"errors"`
-		Tokens   int64             `json:"tokens"`
-		USD      float64           `json:"usd"`
+func meterDimValue(r *store.QuarterRow, dim string) string {
+	switch dim {
+	case "provider":
+		return r.Provider
+	case "model":
+		return r.Model
+	case "account":
+		return r.CredentialID
+	case "key":
+		return r.KeyID
 	}
-	web := map[domain.ProviderID]*webRow{}
-	var webTotal webRow
-	byInbound, _ := hub.Usage.GroupFrom(from, "inbound_provider")
-	for _, b := range byInbound {
-		parts := strings.SplitN(b.Key, "|", 2)
-		if len(parts) != 2 || !strings.HasPrefix(parts[0], "mcp.") {
+	return r.Inbound
+}
+
+// meterMiss says which filters a row fails: -1 for none, the index in
+// meterDims when exactly one, -2 for more. A group ignores the filter on its
+// own dimension, so a row that fails only that one still counts there.
+func meterMiss(r *store.QuarterRow, filters map[string]string) int {
+	miss := -1
+	for i, dim := range meterDims {
+		want, on := filters[dim]
+		if !on || meterDimValue(r, dim) == want {
 			continue
 		}
-		p := domain.ProviderID(parts[1])
-		row := web[p]
-		if row == nil {
-			row = &webRow{Provider: p, Name: providerName(p)}
-			web[p] = row
+		if miss != -1 {
+			return -2
 		}
-		ok := b.Requests - b.Errors
-		tokens := proxy.InputTokens(b.PromptTokens, b.CacheReadTokens, b.CacheWriteTokens) + b.CompletionTokens
-		for _, r := range []*webRow{row, &webTotal} {
-			if parts[0] == "mcp.web_search" {
-				r.Searches += ok
-			} else {
-				r.Fetches += ok
-			}
-			r.Errors += b.Errors
-			r.Tokens += tokens
-			r.USD += b.USD
-		}
+		miss = i
 	}
-	webRows := []webRow{}
-	for _, r := range web {
-		webRows = append(webRows, *r)
-	}
-	sort.Slice(webRows, func(i, j int) bool {
-		return webRows[i].Searches+webRows[i].Fetches > webRows[j].Searches+webRows[j].Fetches
-	})
-
-	daily, _ := hub.Usage.Daily(14, loc)
-	type dayRow struct {
-		Day    string  `json:"day"`
-		Tokens int64   `json:"tokens"`
-		USD    float64 `json:"usd"`
-	}
-	chart := []dayRow{}
-	for _, d := range daily {
-		chart = append(chart, dayRow{Day: d.Day, Tokens: proxy.InputTokens(d.PromptTokens, d.CacheReadTokens, d.CacheWriteTokens) + d.CompletionTokens, USD: d.USD})
-	}
-	return map[string]any{
-		"range": rng, "from": from, "requests": requests, "usd": usd,
-		"tokens": input + output, "input": input, "output": output,
-		"cache_read": cacheRead, "cache_write": cacheWrite,
-		"uncached": maxInt(0, input-cacheRead-cacheWrite),
-		"keys":     countKeys(hub), "accounts": len(byCred),
-		"costs": costs, "by_account": accounts, "daily": chart,
-		"web":         map[string]any{"searches": webTotal.Searches, "fetches": webTotal.Fetches, "errors": webTotal.Errors, "tokens": webTotal.Tokens, "usd": webTotal.USD, "by_provider": webRows},
-		"first_event": hub.Usage.FirstEvent(),
-	}
+	return miss
 }
 
-func maxInt(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-	return b
+// meterGroup collects one row of a group-by.
+type meterGroup struct {
+	tot, prev meterTotals
+	trend     []meterPoint
+	providers map[string]int64 // requests per provider, to name a model's or account's provider
 }
 
-func countKeys(hub *proxy.Hub) int {
+func (g *meterGroup) provider() string {
+	best, n := "", int64(-1)
+	for p, c := range g.providers {
+		if c > n || (c == n && p < best) {
+			best, n = p, c
+		}
+	}
+	return best
+}
+
+// meterAxis places each quarter in the span's buckets.
+type meterAxis struct {
+	loc        *time.Location
+	bucket     string // hour, day or week
+	days       int    // days in the span
+	prevDay0   int64  // dayNumber of the first day of the previous span
+	weekDay0   int64  // dayNumber of the Monday the first week starts on
+	lastQ      int64
+	lastDay    int64
+	lastHour   int
+	haveCached bool
+}
+
+// place returns the quarter's day index from the previous span's start (the
+// span itself starts at days) and its bucket index within the span.
+func (a *meterAxis) place(q int64) (day int, bucket int) {
+	if !a.haveCached || q != a.lastQ {
+		t := time.UnixMilli(q * quarterMillis).In(a.loc)
+		a.lastQ, a.lastDay, a.lastHour, a.haveCached = q, dayNumber(t), t.Hour(), true
+	}
+	day = int(a.lastDay - a.prevDay0)
+	switch a.bucket {
+	case "hour":
+		return day, a.lastHour
+	case "week":
+		return day, int((a.lastDay - a.weekDay0) / 7)
+	}
+	return day, day - a.days
+}
+
+// meterBuckets lays out the chart's buckets: hours of one day, days, or
+// Monday-started weeks.
+func meterBuckets(q meterQuery, bucket string) []meterBucket {
+	var out []meterBucket
+	switch bucket {
+	case "hour":
+		for h := 0; h < 24; h++ {
+			out = append(out, meterBucket{Start: fmt.Sprintf("%sT%02d", q.from.Format(dayLayout), h), Label: fmt.Sprintf("%02d:00", h)})
+		}
+	case "week":
+		monday := q.from.AddDate(0, 0, -((int(q.from.Weekday()) + 6) % 7))
+		for d := monday; !d.After(q.to); d = d.AddDate(0, 0, 7) {
+			out = append(out, meterBucket{Start: d.Format(dayLayout), Label: d.Format("2 Jan")})
+		}
+	default:
+		for d := q.from; !d.After(q.to); d = d.AddDate(0, 0, 1) {
+			out = append(out, meterBucket{Start: d.Format(dayLayout), Label: strconv.Itoa(d.Day())})
+		}
+	}
+	return out
+}
+
+// meterNames looks up what to call accounts and keys.
+type meterNames struct {
+	accounts map[string]domain.Credential
+	keys     map[string]string
+}
+
+func newMeterNames(hub *proxy.Hub) meterNames {
+	n := meterNames{accounts: map[string]domain.Credential{}, keys: map[string]string{}}
+	creds, _ := hub.Vault.List()
+	for _, c := range creds {
+		n.accounts[c.ID] = c
+	}
 	keys, _ := hub.Keys.List()
-	n := 0
 	for _, k := range keys {
-		if !k.Revoked {
-			n++
-		}
+		n.keys[k.ID] = k.Name
 	}
 	return n
+}
+
+// label names a dimension value the way the panel shows it.
+func (n meterNames) label(dim, id string) string {
+	switch dim {
+	case "provider":
+		return providerName(domain.ProviderID(id))
+	case "account":
+		if id == "" {
+			return "No account"
+		}
+		if c, ok := n.accounts[id]; ok {
+			return c.Label
+		}
+		return "Removed account"
+	case "key":
+		if id == "" {
+			return "No key"
+		}
+		if name, ok := n.keys[id]; ok {
+			return name
+		}
+		return "Removed key"
+	case "app":
+		if l, ok := appLabels[id]; ok {
+			return l
+		}
+	}
+	return id
+}
+
+// meterRowID is how a dimension value appears in the response and in the
+// panel's filters: no account and no key are "none".
+func meterRowID(dim, val string) string {
+	if val == "" && (dim == "account" || dim == "key") {
+		return "none"
+	}
+	return val
+}
+
+// meterView sums the rollup for the Meter: totals, the same-length span
+// before for comparison, a chart series split by the top models, and every
+// group-by with its trend, all for whole days in loc.
+func meterView(hub *proxy.Hub, v url.Values, loc *time.Location) (*meterResponse, error) {
+	now := meterNow().In(loc)
+	today := midnight(now)
+	firstQ, hasData := hub.Usage.FirstQuarter()
+	firstDay := today
+	if hasData {
+		firstDay = midnight(time.UnixMilli(firstQ * quarterMillis).In(loc))
+	}
+	q, err := parseMeterQuery(v, today, firstDay)
+	if err != nil {
+		return nil, meterBadRequest{err}
+	}
+	days := int(dayNumber(q.to)-dayNumber(q.from)) + 1
+	bucket := "day"
+	switch {
+	case days == 1:
+		bucket = "hour"
+	case days > 92:
+		bucket = "week"
+	}
+	prevFrom := q.from.AddDate(0, 0, -days)
+	prevOK := hasData && !prevFrom.Before(firstDay)
+	rows, err := hub.Usage.Quarters(prevFrom.UnixMilli(), q.to.AddDate(0, 0, 1).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	// A span that holds today is still running, so the span before counts
+	// only up to the same time of day (rounded up to the quarter, like the
+	// quarter now is counted). For a span that's over this cut is past the
+	// previous span's end and changes nothing.
+	prevCut := today.AddDate(0, 0, -days).Add(now.Sub(today)).UnixMilli()
+
+	series := meterBuckets(q, bucket)
+	axis := meterAxis{loc: loc, bucket: bucket, days: days, prevDay0: dayNumber(prevFrom)}
+	if bucket == "week" {
+		axis.weekDay0 = dayNumber(q.from) - int64((int(q.from.Weekday())+6)%7)
+	}
+	clock := meterClockFor(q, bucket, axis, now, len(series))
+	groups := map[string]map[string]*meterGroup{}
+	for _, dim := range meterDims {
+		groups[dim] = map[string]*meterGroup{}
+	}
+	group := func(dim, val string) *meterGroup {
+		g := groups[dim][val]
+		if g == nil {
+			g = &meterGroup{trend: make([]meterPoint, len(series)), providers: map[string]int64{}}
+			groups[dim][val] = g
+		}
+		return g
+	}
+	var totals, prevTotals, dayBefore, beforeNow meterTotals
+	for i := range rows {
+		r := &rows[i]
+		day, b := axis.place(r.Q)
+		if day < 0 || day >= 2*days {
+			continue
+		}
+		miss := meterMiss(r, q.filters)
+		if miss == -2 {
+			continue
+		}
+		start := r.Q * quarterMillis
+		if miss == -1 && start >= clock.beforeFrom && start < clock.beforeTo {
+			beforeNow.add(r)
+		}
+		inSpan := day >= days
+		if !inSpan && start >= prevCut {
+			continue // later in the day than now
+		}
+		if miss == -1 {
+			switch {
+			case inSpan && b >= 0 && b < len(series):
+				totals.add(r)
+				series[b].tot.add(r)
+			case !inSpan:
+				prevTotals.add(r)
+				if day == days-1 {
+					dayBefore.add(r)
+				}
+			}
+		}
+		for di, dim := range meterDims {
+			if miss != -1 && miss != di {
+				continue
+			}
+			g := group(dim, meterDimValue(r, dim))
+			g.providers[r.Provider] += r.Requests
+			if !inSpan {
+				g.prev.add(r)
+				continue
+			}
+			g.tot.add(r)
+			if b >= 0 && b < len(g.trend) {
+				g.trend[b].add(r)
+			}
+		}
+	}
+
+	names := newMeterNames(hub)
+	out := &meterResponse{
+		Range: q.rng, From: q.from.Format(dayLayout), To: q.to.Format(dayLayout), Today: today.Format(dayLayout), TZ: loc.String(),
+		FirstDay: firstDay.Format(dayLayout), Bucket: bucket, Now: now.UnixMilli(),
+		Filters: []meterFilter{}, Totals: totals.done(), Groups: map[string][]meterRow{},
+	}
+	for _, dim := range meterDims {
+		if val, on := q.filters[dim]; on {
+			out.Filters = append(out.Filters, meterFilter{Dim: dim, ID: meterRowID(dim, val), Label: names.label(dim, val)})
+		}
+	}
+	if prevOK {
+		out.Previous = &meterPrevious{From: prevFrom.Format(dayLayout), To: q.from.AddDate(0, 0, -1).Format(dayLayout), Totals: prevTotals.done()}
+	}
+	for _, dim := range meterDims {
+		out.Groups[dim] = meterGroupRows(dim, groups[dim], names, prevOK)
+	}
+	out.ChartModels, out.Series = meterChart(series, groups["model"], q.filters)
+	out.Groups["day"] = meterDayRows(out.Series, bucket, q, firstDay, hasData, dayBefore, clock, beforeNow.done())
+	return out, nil
+}
+
+// meterClock says where now falls in the span's buckets.
+type meterClock struct {
+	started int // buckets that have begun; the rest haven't happened yet
+	current int // the bucket holding now, or -1 when now is outside the span
+	// The part of the bucket before the current one that has had as long as
+	// the current one so far, as unix ms [beforeFrom, beforeTo). The current
+	// bucket compares with that, not with all of the bucket before.
+	beforeFrom, beforeTo int64
+}
+
+func meterClockFor(q meterQuery, bucket string, axis meterAxis, now time.Time, n int) meterClock {
+	today := midnight(now)
+	c := meterClock{started: n, current: -1}
+	switch {
+	case today.Before(q.from):
+		c.started = 0
+		return c
+	case today.After(q.to):
+		return c
+	}
+	var curStart, prevStart time.Time
+	switch bucket {
+	case "hour":
+		curStart = time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location())
+		prevStart = curStart.Add(-time.Hour)
+		c.current = now.Hour()
+	case "week":
+		curStart = today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
+		prevStart = curStart.AddDate(0, 0, -7)
+		c.current = int((dayNumber(today) - axis.weekDay0) / 7)
+	default:
+		curStart = today
+		prevStart = today.AddDate(0, 0, -1)
+		c.current = int(dayNumber(today) - dayNumber(q.from))
+	}
+	c.started = c.current + 1
+	cut := prevStart.Add(now.Sub(curStart))
+	if cut.After(curStart) { // a bucket that's longer than the one before, across a DST change
+		cut = curStart
+	}
+	c.beforeFrom, c.beforeTo = prevStart.UnixMilli(), cut.UnixMilli()
+	return c
+}
+
+// meterGroupRows turns one group-by into rows, costliest first.
+func meterGroupRows(dim string, gs map[string]*meterGroup, names meterNames, prevOK bool) []meterRow {
+	out := make([]meterRow, 0, len(gs))
+	for val, g := range gs {
+		// A row used only in the span before stays, compared with zero now,
+		// so the rows add up to the totals on both sides.
+		if g.tot.Requests == 0 && (!prevOK || g.prev.Requests == 0) {
+			continue
+		}
+		row := meterRow{ID: meterRowID(dim, val), Label: names.label(dim, val), Totals: g.tot.done(), Trend: g.trend}
+		if prevOK {
+			row.Previous = g.prev.donePtr()
+		}
+		switch dim {
+		case "model":
+			row.Provider = g.provider()
+		case "account":
+			if val != "" {
+				row.Provider = g.provider()
+				row.Detail = providerName(domain.ProviderID(row.Provider))
+			}
+		}
+		out = append(out, row)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i].Totals, out[j].Totals
+		if a.USD != b.USD {
+			return a.USD > b.USD
+		}
+		if a.Requests != b.Requests {
+			return a.Requests > b.Requests
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// meterChart picks the chart's models (the top 4 by cost, then "other" when
+// there are more) and splits each bucket between them. A model's group trend
+// is exactly its filtered usage when it passes the model filter, because the
+// model group only ignores that one filter.
+func meterChart(series []meterBucket, models map[string]*meterGroup, filters map[string]string) ([]string, []meterBucket) {
+	want, filtered := filters["model"]
+	var ranked []string
+	for m, g := range models {
+		if g.tot.Requests > 0 && (!filtered || m == want) {
+			ranked = append(ranked, m)
+		}
+	}
+	sort.Slice(ranked, func(i, j int) bool {
+		a, b := models[ranked[i]].tot, models[ranked[j]].tot
+		if a.USD != b.USD {
+			return a.USD > b.USD
+		}
+		if a.Requests != b.Requests {
+			return a.Requests > b.Requests
+		}
+		return ranked[i] < ranked[j]
+	})
+	named := ranked
+	if len(named) > 4 {
+		named = ranked[:4]
+	}
+	chart := append([]string{}, named...)
+	if len(ranked) > 4 {
+		chart = append(chart, "other")
+	}
+	for b := range series {
+		series[b].Totals = series[b].tot.done()
+		series[b].Models = make(map[string]meterModelPoint, len(chart))
+		for _, m := range chart {
+			series[b].Models[m] = meterModelPoint{}
+		}
+		for i, m := range ranked {
+			p := models[m].trend[b]
+			key := m
+			if i >= 4 {
+				key = "other"
+			}
+			cur := series[b].Models[key]
+			cur.Tokens += p.Tokens
+			cur.USD += p.USD
+			cur.Requests += p.Requests
+			series[b].Models[key] = cur
+		}
+	}
+	return chart, series
+}
+
+// meterDayRows lists every bucket of the span that has begun, newest first,
+// each compared with the bucket before it when that one is whole and has
+// data on record. The bucket holding now compares with the bucket before up
+// to the same point.
+func meterDayRows(series []meterBucket, bucket string, q meterQuery, firstDay time.Time, hasData bool, dayBefore meterTotals, clock meterClock, beforeNow meterTotals) []meterRow {
+	out := make([]meterRow, 0, clock.started)
+	first := firstDay.Format(dayLayout)
+	for i := clock.started - 1; i >= 0; i-- {
+		b := series[i]
+		row := meterRow{ID: b.Start, Totals: b.Totals}
+		switch bucket {
+		case "hour":
+			row.Label = b.Label
+			if i > 0 && hasData && b.Start[:10] >= first {
+				row.Previous = &series[i-1].Totals
+			}
+		case "week":
+			start, _ := time.ParseInLocation(dayLayout, b.Start, q.from.Location())
+			end := start.AddDate(0, 0, 6)
+			if start.Before(q.from) {
+				start = q.from
+			}
+			if end.After(q.to) {
+				end = q.to
+			}
+			row.Label = start.Format("2 Jan") + " to " + end.Format("2 Jan")
+			// The first week can start before the span, so it isn't whole.
+			wholeBefore := i > 1 || (i == 1 && series[0].Start >= q.from.Format(dayLayout))
+			if wholeBefore && hasData && series[i-1].Start >= first {
+				row.Previous = &series[i-1].Totals
+			}
+		default:
+			d, _ := time.ParseInLocation(dayLayout, b.Start, q.from.Location())
+			row.Label = d.Format("Mon 2 Jan")
+			before := d.AddDate(0, 0, -1).Format(dayLayout)
+			switch {
+			case !hasData || before < first:
+			case i > 0:
+				row.Previous = &series[i-1].Totals
+			default:
+				row.Previous = dayBefore.donePtr()
+			}
+		}
+		if i == clock.current && row.Previous != nil {
+			p := beforeNow
+			row.Previous = &p
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // ---- Keys ----
@@ -373,6 +886,22 @@ func settingInt(hub *proxy.Hub, key string, def int) int {
 	return def
 }
 
+// usageRetainDays is how many days of usage history to keep; 0 keeps all of it.
+func usageRetainDays(hub *proxy.Hub) int {
+	v, _ := hub.Settings.Get(store.SettingUsageRetainDays)
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// PurgeUsage deletes usage older than the retention setting. With the
+// setting off, the default, it deletes nothing.
+func PurgeUsage(hub *proxy.Hub) (int64, error) {
+	return hub.Usage.Purge(usageRetainDays(hub))
+}
+
 func settingsView(hub *proxy.Hub) map[string]any {
 	trace, _ := hub.Settings.Get(proxy.SettingLogTrace)
 	if trace == "" {
@@ -398,6 +927,7 @@ func settingsView(hub *proxy.Hub) map[string]any {
 		"web_tools":          settingOn(hub, SettingWebTools, true),
 		"share_pool":         proxy.SharePool(hub),
 		"timezone":           settingString(hub, proxy.SettingTimezone),
+		"usage_retain_days":  usageRetainDays(hub),
 	}
 }
 
@@ -451,6 +981,23 @@ func updateSettings(hub *proxy.Hub, body any) error {
 			return fmt.Errorf("pick a timezone from the list")
 		}
 		_ = hub.Settings.Set(proxy.SettingTimezone, tz)
+	}
+	if raw, ok := m["usage_retain_days"]; ok {
+		n, isNum := raw.(float64)
+		if !isNum || n != float64(int(n)) || !slices.Contains(store.UsageRetainChoices, int(n)) {
+			return fmt.Errorf("keep usage forever, or for 30, 90, 180 or 365 days")
+		}
+		if err := hub.Settings.Set(store.SettingUsageRetainDays, strconv.Itoa(int(n))); err != nil {
+			return err
+		}
+		// The panel confirmed the deletion, so it starts now rather than at the
+		// next scheduled purge. It runs in the background: a first purge can be
+		// millions of rows, and the settings reply shouldn't wait for it.
+		go func() {
+			if _, err := PurgeUsage(hub); err != nil {
+				httpx.Logf("usage: purge failed: %v", err)
+			}
+		}()
 	}
 	if t, ok := m["trace"].(string); ok {
 		switch t {

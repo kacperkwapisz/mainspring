@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -198,5 +199,262 @@ func TestTodayTokensForKeyCountsFromMidnightInZone(t *testing.T) {
 		if err != nil || got != want {
 			t.Fatalf("%s: got %d want %d (%v)", loc, got, want, err)
 		}
+	}
+}
+
+func TestUsagePurgeKeepsEverythingAtZero(t *testing.T) {
+	d, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	usage := NewUsageStore(d)
+	day := int64(24 * 60 * 60 * 1000)
+	for _, age := range []int64{1, 31, 400} {
+		if err := usage.Record(domain.UsageEvent{TS: nowMs() - age*day, Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundOpenAIChat, Status: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int64 {
+		var n int64
+		_ = d.SQL.QueryRow(`SELECT COUNT(*) FROM usage_events`).Scan(&n)
+		return n
+	}
+	if n, err := usage.Purge(0); err != nil || n != 0 || count() != 3 {
+		t.Fatalf("0 days must keep everything: deleted %d, left %d, %v", n, count(), err)
+	}
+	if n, err := usage.Purge(30); err != nil || n != 2 || count() != 1 {
+		t.Fatalf("30 days: deleted %d, left %d, %v", n, count(), err)
+	}
+}
+
+func openUsage(t *testing.T) (*db.DB, *UsageStore) {
+	t.Helper()
+	d, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	return d, NewUsageStore(d)
+}
+
+func TestRecordUpdatesQuarterRollup(t *testing.T) {
+	d, usage := openUsage(t)
+	base := (nowMs() / quarterMs) * quarterMs // the start of this quarter
+	for _, ev := range []domain.UsageEvent{
+		{TS: base + 1000, KeyID: "k1", CredentialID: "c1", Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundClaudeMessages,
+			PromptTokens: 10, CompletionTokens: 5, CacheReadTokens: 100, CacheWriteTokens: 7, LatencyMs: 200, Status: "ok", USD: 0.5},
+		{TS: base + 60_000, KeyID: "k1", CredentialID: "c1", Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundClaudeMessages,
+			PromptTokens: 1, CompletionTokens: 2, CacheReadTokens: 3, CacheWriteTokens: 4, LatencyMs: 300, Status: "error", USD: 0.25},
+		// No key or account: stored as empty strings, its own row.
+		{TS: base + 2000, Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundClaudeMessages, Status: "ok"},
+	} {
+		if err := usage.Record(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	_ = d.SQL.QueryRow(`SELECT COUNT(*) FROM usage_quarters`).Scan(&n)
+	if n != 2 {
+		t.Fatalf("want 2 quarter rows, got %d", n)
+	}
+	rows, err := usage.Quarters(base, base+quarterMs)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("%v %+v", err, rows)
+	}
+	var r QuarterRow
+	for _, x := range rows {
+		if x.KeyID == "k1" {
+			r = x
+		} else if x.KeyID != "" || x.CredentialID != "" || x.Requests != 1 {
+			t.Fatalf("keyless row %+v", x)
+		}
+	}
+	want := QuarterRow{Q: base / quarterMs, Provider: "claude", Model: "m", CredentialID: "c1", KeyID: "k1", Inbound: "claude.messages",
+		Requests: 2, PromptTokens: 11, CompletionTokens: 7, CacheReadTokens: 103, CacheWriteTokens: 11, USD: 0.75, Errors: 1, LatencyMs: 500}
+	if r != want {
+		t.Fatalf("rollup\n got %+v\nwant %+v", r, want)
+	}
+}
+
+// insertRawEvents writes requests straight into usage_events, as a version
+// from before the rollup did.
+func insertRawEvents(t *testing.T, d *db.DB, base int64) {
+	t.Helper()
+	for i, ts := range []int64{base - quarterMs + 5, base + 5, base + 10} {
+		status := "ok"
+		if i == 2 {
+			status = "error"
+		}
+		if _, err := d.SQL.Exec(`INSERT INTO usage_events(ts, key_id, provider, model, inbound, prompt_tokens, completion_tokens, latency_ms, status, usd)
+			VALUES (?, NULL, 'claude', 'm', 'openai.chat', 10, 1, 100, ?, 0.1)`, ts, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func quartersBuilt(d *db.DB) string {
+	var v string
+	_ = d.SQL.QueryRow(`SELECT value FROM settings WHERE key = ?`, settingQuartersBuilt).Scan(&v)
+	return v
+}
+
+func TestQuarterBackfillFillsFromEvents(t *testing.T) {
+	d, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	base := (nowMs() / quarterMs) * quarterMs
+	insertRawEvents(t, d, base)
+	if quartersBuilt(d) != "" {
+		t.Fatal("flag set before the store opened")
+	}
+	usage := NewUsageStore(d)
+	rows, err := usage.Quarters(0, base+quarterMs)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("%v %+v", err, rows)
+	}
+	if r := rows[1]; r.Q != base/quarterMs || r.Requests != 2 || r.PromptTokens != 20 || r.Errors != 1 || r.LatencyMs != 200 || r.KeyID != "" {
+		t.Fatalf("backfilled %+v", r)
+	}
+	if q, ok := usage.FirstQuarter(); !ok || q != base/quarterMs-1 {
+		t.Fatalf("first quarter %d %v", q, ok)
+	}
+	if quartersBuilt(d) != "1" {
+		t.Fatal("flag not set after the build")
+	}
+	// Opening again doesn't add the rows twice.
+	usage = NewUsageStore(d)
+	if rows, _ := usage.Quarters(0, base+quarterMs); len(rows) != 2 || rows[1].Requests != 2 {
+		t.Fatalf("second open %+v", rows)
+	}
+}
+
+func TestQuarterBackfillSkippedOnceBuilt(t *testing.T) {
+	d, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	base := (nowMs() / quarterMs) * quarterMs
+	insertRawEvents(t, d, base)
+	if _, err := d.SQL.Exec(`INSERT INTO settings(key, value) VALUES (?, '1')`, settingQuartersBuilt); err != nil {
+		t.Fatal(err)
+	}
+	usage := NewUsageStore(d)
+	if rows, _ := usage.Quarters(0, base+quarterMs); len(rows) != 0 {
+		t.Fatalf("built flag set, nothing should be rebuilt: %+v", rows)
+	}
+}
+
+func TestQuarterBackfillReplacesEarlierRows(t *testing.T) {
+	d, err := db.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	base := (nowMs() / quarterMs) * quarterMs
+	insertRawEvents(t, d, base)
+	// A quarter row written before the build, by a version that recorded into
+	// the rollup but never built it from the older requests.
+	if _, err := d.SQL.Exec(`INSERT INTO usage_quarters(q, provider, model, inbound, requests, prompt_tokens)
+		VALUES (?, 'claude', 'm', 'openai.chat', 1, 10)`, base/quarterMs); err != nil {
+		t.Fatal(err)
+	}
+	usage := NewUsageStore(d)
+	rows, err := usage.Quarters(0, base+quarterMs)
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("%v %+v", err, rows)
+	}
+	if r := rows[0]; r.Q != base/quarterMs-1 || r.Requests != 1 {
+		t.Fatalf("missing older quarter %+v", r)
+	}
+	if r := rows[1]; r.Q != base/quarterMs || r.Requests != 2 || r.PromptTokens != 20 || r.Errors != 1 {
+		t.Fatalf("rebuilt %+v", r)
+	}
+	if quartersBuilt(d) != "1" {
+		t.Fatal("flag not set after the build")
+	}
+}
+
+func TestPurgeRemovesOldQuarters(t *testing.T) {
+	d, usage := openUsage(t)
+	day := int64(24 * 60 * 60 * 1000)
+	for _, age := range []int64{1, 31, 400} {
+		if err := usage.Record(domain.UsageEvent{TS: nowMs() - age*day, Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundOpenAIChat, Status: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quarters := func() (n int) {
+		_ = d.SQL.QueryRow(`SELECT COUNT(*) FROM usage_quarters`).Scan(&n)
+		return n
+	}
+	if _, err := usage.Purge(0); err != nil || quarters() != 3 {
+		t.Fatalf("0 days keeps every quarter: %d, %v", quarters(), err)
+	}
+	if _, err := usage.Purge(30); err != nil || quarters() != 1 {
+		t.Fatalf("30 days leaves 1 quarter: %d, %v", quarters(), err)
+	}
+}
+
+func TestQuartersRangeBounds(t *testing.T) {
+	_, usage := openUsage(t)
+	base := (nowMs()/quarterMs - 10) * quarterMs
+	for i := int64(0); i < 4; i++ {
+		if err := usage.Record(domain.UsageEvent{TS: base + i*quarterMs, Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundOpenAIChat, Status: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	qs := func(from, to int64) (out []int64) {
+		rows, err := usage.Quarters(from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			out = append(out, r.Q-base/quarterMs)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		from, to int64
+		want     string
+	}{
+		{base, base + 2*quarterMs, "[0 1]"},           // to is exclusive at a quarter boundary
+		{base + 1, base + 2*quarterMs + 1, "[0 1 2]"}, // from rounds down, to rounds up
+		{base + quarterMs, base + 4*quarterMs, "[1 2 3]"},
+		{base + 4*quarterMs, base + 9*quarterMs, "[]"},
+	} {
+		if got := fmt.Sprint(qs(c.from, c.to)); got != c.want {
+			t.Fatalf("Quarters(%d, %d) = %s, want %s", c.from-base, c.to-base, got, c.want)
+		}
+	}
+}
+
+func TestPurgeDeletesInBatchesUpToAQuarter(t *testing.T) {
+	d, usage := openUsage(t)
+	day := int64(24 * 60 * 60 * 1000)
+	old := nowMs() - 400*day
+	// More rows than one batch deletes.
+	if _, err := d.SQL.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO usage_events(ts, provider, model, inbound, prompt_tokens, completion_tokens, latency_ms, status, usd)
+		SELECT ?, 'claude', 'm', 'openai.chat', 1, 1, 1, 'ok', 0 FROM n`, 2*purgeBatch+1, old); err != nil {
+		t.Fatal(err)
+	}
+	// Older than 30 days, but in the quarter the cutoff falls in: it stays,
+	// like that quarter's row.
+	cutoffQuarter := (nowMs() - 30*day) / quarterMs * quarterMs
+	if err := usage.Record(domain.UsageEvent{TS: cutoffQuarter + 1, Provider: domain.ProviderClaude, Model: "m", Inbound: domain.InboundOpenAIChat, Status: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := usage.Purge(30)
+	if err != nil || n != 2*purgeBatch+1 {
+		t.Fatalf("deleted %d, %v", n, err)
+	}
+	var events, quarters int
+	_ = d.SQL.QueryRow(`SELECT COUNT(*) FROM usage_events`).Scan(&events)
+	_ = d.SQL.QueryRow(`SELECT COUNT(*) FROM usage_quarters`).Scan(&quarters)
+	if events != 1 || quarters != 1 {
+		t.Fatalf("left %d events and %d quarters, want 1 and 1", events, quarters)
 	}
 }

@@ -34,8 +34,15 @@ Mainspring needs no configuration to start. Environment variables change where i
 | Cursor | List fast twins as `…-fast` | On |
 | Cursor | Fall back between Grok and Cursor | Off |
 | Request trace | Add how requests were routed to **Log → Server log**: off, on failure, always | Off |
+| Usage history | Keep usage history forever, or for 30, 90, 180 or 365 days. Choosing a period deletes older requests from the Meter, Failed requests and each key's usage | Forever |
 | Keys | Share pool with keys: account names and limits in response headers and `/v1/pool` | On |
 | Usage hub | Share limits with dashboards through a management key | Off |
 | Web tools | `web_search` and `web_fetch` at `/mcp` | On |
 | Sign-in | Security keys and passkeys; with `proxy` auth, also require a key | |
 | About | Check GitHub for new releases | On |
+
+## Screenshot mode
+
+**Screenshot mode** in the sidebar blurs what could identify you or let someone in, so you can send a screenshot or post one without showing your own details. It covers account emails, Mainspring and provider keys, this instance's address, your tailnet, its devices and their IP addresses. Under the blur is made-up text of the same shape, so unblurring a screenshot doesn't reveal anything real.
+
+Only what the panel draws changes. **Copy** still copies the real value. The mode is saved in this browser only.

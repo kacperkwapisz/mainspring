@@ -512,7 +512,16 @@ func registerAPI(mux *httpx.Mux, hub *proxy.Hub, gate Gate) {
 	}))
 	registerLogs(mux, hub, authed)
 	mux.Handle(http.MethodGet, "/api/meter", authed(func(w http.ResponseWriter, r *http.Request) {
-		httpx.JSON(w, 200, meterView(hub, r.URL.Query().Get("range"), proxy.Zone(hub)))
+		view, err := meterView(hub, r.URL.Query(), proxy.Zone(hub))
+		var bad meterBadRequest
+		switch {
+		case errors.As(err, &bad):
+			apiError(w, 400, "meter_query_invalid", bad.Error())
+		case err != nil:
+			apiError(w, 500, "meter_failed", "Couldn't read usage: "+err.Error())
+		default:
+			httpx.JSON(w, 200, view)
+		}
 	}))
 	mux.Handle(http.MethodGet, "/api/keys", authed(func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, 200, keysView(hub, proxy.Zone(hub)))
