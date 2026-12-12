@@ -351,6 +351,10 @@ func TestFingerprintMatchesClaudeCode(t *testing.T) {
 			t.Errorf("%q: %s, want %s", text, got, want)
 		}
 	}
+	// And the one Claude Code 2.1.346 sent for the same message.
+	if got := fingerprint("Résumé 🎉 check: tell me a joke please", "2.1.346"); got != "50a" {
+		t.Errorf("2.1.346: %s, want 50a", got)
+	}
 }
 
 func TestBillingHeaderHashesTheFirstUserMessage(t *testing.T) {
@@ -363,7 +367,7 @@ func TestBillingHeaderHashesTheFirstUserMessage(t *testing.T) {
 		map[string]any{"role": "assistant", "content": "ok"},
 		map[string]any{"role": "user", "content": "a later message that must not count"},
 	}}
-	want := "x-anthropic-billing-header: cc_version=2.1.337.64c; cc_entrypoint=cli; cch=00000;"
+	want := "x-anthropic-billing-header: cc_version=2.1.346.50a; cc_entrypoint=cli; cch=00000;"
 	if got := billingHeader(body, true); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

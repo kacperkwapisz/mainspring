@@ -408,3 +408,25 @@ func responsesToGrokResponses(model string, stream bool, body any) RequestResult
 	developerToSystem(AsMap(res.Body))
 	return res
 }
+
+// ResponsesInputItems returns a Responses API input as its list of items. The
+// API also takes a plain string, which means one user message; backends that
+// only read lists (Codex, the WebSocket transport) get that message instead.
+func ResponsesInputItems(v any) []any {
+	switch x := v.(type) {
+	case nil:
+		return []any{}
+	case []any:
+		return x
+	case string:
+		if x == "" {
+			return []any{}
+		}
+		return []any{map[string]any{
+			"type": "message", "role": "user",
+			"content": []any{map[string]any{"type": "input_text", "text": x}},
+		}}
+	default:
+		return []any{x}
+	}
+}

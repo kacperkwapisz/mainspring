@@ -67,6 +67,10 @@ func sanitizeBody(body any, inbound map[string]string, compact bool) map[string]
 	if include := translate.AsArr(out["include"]); len(include) == 0 {
 		out["include"] = []any{"reasoning.encrypted_content"}
 	}
+	// Codex refuses a plain-string input, which the Responses API allows.
+	if _, ok := out["input"].(string); ok {
+		out["input"] = translate.ResponsesInputItems(out["input"])
+	}
 	sanitizeInputIDs(out)
 	return out
 }

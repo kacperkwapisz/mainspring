@@ -17,9 +17,9 @@ import (
 
 const (
 	fingerprintSalt = "59cf53e54c78"
-	cliVersion      = "2.1.337"
+	cliVersion      = "2.1.346"
 	cliIdentity     = "You are Claude Code, Anthropic's official CLI for Claude."
-	ua              = "claude-cli/2.1.337 (external, cli)"
+	ua              = "claude-cli/2.1.346 (external, cli)"
 	packageVersion  = "0.128.0"
 	runtimeVersion  = "v26.12.1"
 	osName          = "MacOS"
@@ -449,7 +449,7 @@ func injectDate(body map[string]any) {
 	body["messages"] = messages
 }
 
-// dateReminder is the user-context reminder Claude Code 2.1.337 prepends to
+// dateReminder is the user-context reminder Claude Code 2.1.346 prepends to
 // the conversation when it renders that context inline.
 func dateReminder() string {
 	n := now()

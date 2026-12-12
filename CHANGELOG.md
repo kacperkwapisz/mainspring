@@ -2,6 +2,11 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.12.2] - 2026-12-12
+
+- Responses requests with a plain-text `input` (`"input": "hi"`) work on Codex. Codex only reads a list of items, so Mainspring now sends the text as one user message, as the Responses API defines it. Before, these requests failed with "invalid request".
+- Claude accounts present as Claude Code 2.1.346.
+
 ## [1.12.1] - 2026-12-12
 
 - Codex accounts present as Codex 0.177.3, so GPT-6.3 Astra shows up in your model list. Codex only lists a model to clients new enough for it, and 6.3 Astra needs 0.177.

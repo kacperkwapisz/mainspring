@@ -87,6 +87,20 @@ func TestForwardsCodexInstallationID(t *testing.T) {
 	}
 }
 
+func TestStringInputBecomesAUserMessage(t *testing.T) {
+	out := SanitizeBody(map[string]any{"model": "gpt-6.3-astra", "input": "Reply with ok"}, nil)
+	items := translate.AsArr(out["input"])
+	msg := translate.AsMap(items[0])
+	part := translate.AsMap(translate.AsArr(msg["content"])[0])
+	if len(items) != 1 || msg["role"] != "user" || part["type"] != "input_text" || part["text"] != "Reply with ok" {
+		t.Fatalf("%v", out["input"])
+	}
+	list := []any{map[string]any{"type": "message", "role": "user", "content": "hi"}}
+	if got := SanitizeBody(map[string]any{"input": list}, nil)["input"]; len(translate.AsArr(got)) != 1 || translate.AsMap(translate.AsArr(got)[0])["content"] != "hi" {
+		t.Fatalf("a list must pass as sent: %v", got)
+	}
+}
+
 func TestSanitizeCompactBody(t *testing.T) {
 	out := SanitizeCompactBody(map[string]any{"instructions": nil}, nil)
 	if out["stream"] != false || out["store"] != false {

@@ -513,24 +513,7 @@ func sseDataPayloads(chunk string) [][]byte {
 	return out
 }
 
-func wsInputItems(v any) []any {
-	switch x := v.(type) {
-	case nil:
-		return []any{}
-	case []any:
-		return x
-	case string:
-		if x == "" {
-			return []any{}
-		}
-		return []any{map[string]any{
-			"type": "message", "role": "user",
-			"content": []any{map[string]any{"type": "input_text", "text": x}},
-		}}
-	default:
-		return []any{x}
-	}
-}
+func wsInputItems(v any) []any { return translate.ResponsesInputItems(v) }
 
 func wsResponseID() string {
 	buf := make([]byte, 12)
