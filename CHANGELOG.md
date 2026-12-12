@@ -2,6 +2,11 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.12.1] - 2026-12-12
+
+- Codex accounts present as Codex 0.177.3, so GPT-6.3 Astra shows up in your model list. Codex only lists a model to clients new enough for it, and 6.3 Astra needs 0.177.
+- A real Codex client's installation ID header now reaches Codex, as Codex 0.177 sends it.
+
 ## [1.12.0] - 2026-12-11
 
 - A new Meter. A chart of every day leads the page: switch it between tokens, cost and requests, and drag across it to look at any span. Under it, one table lists usage by model, account, key, app or day, with trends, cache, failures, latency and the change from the span before. Click a row to narrow the whole page to it, and export what you see as CSV. Ranges go up to all your history.

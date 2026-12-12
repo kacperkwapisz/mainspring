@@ -75,6 +75,18 @@ func TestForwardsCodexExcludeHeaders(t *testing.T) {
 	}
 }
 
+func TestForwardsCodexInstallationID(t *testing.T) {
+	// Codex 0.177 sends its installation id as a header on Responses requests
+	// (it was only in client_metadata before), so a real client's must reach Codex.
+	h := UpstreamHeaders("tok", "acct", map[string]string{"x-codex-installation-id": "b1f0c7"}, true, "")
+	if h["X-Codex-Installation-Id"] != "b1f0c7" {
+		t.Fatalf("%v", h)
+	}
+	if _, ok := UpstreamHeaders("tok", "acct", nil, true, "")["X-Codex-Installation-Id"]; ok {
+		t.Fatal("must not invent an installation id")
+	}
+}
+
 func TestSanitizeCompactBody(t *testing.T) {
 	out := SanitizeCompactBody(map[string]any{"instructions": nil}, nil)
 	if out["stream"] != false || out["store"] != false {

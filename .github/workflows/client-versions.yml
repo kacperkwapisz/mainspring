@@ -1,0 +1,39 @@
+# Mainspring presents itself as specific Codex and Claude Code releases. Codex
+# only lists models whose minimal_client_version Mainspring's version meets, so
+# a new model stays hidden until the version is raised. This checks once a week
+# and keeps one issue open while Mainspring is behind.
+name: client-versions
+
+on:
+  schedule:
+    - cron: "17 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare with the latest releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/client_versions.py > "$RUNNER_TEMP/report.md"
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Codex or Claude Code version is behind
+        run: |
+          existing=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
+          if [ -s "$RUNNER_TEMP/report.md" ]; then
+            if [ -n "$existing" ]; then
+              gh issue edit "$existing" --body-file "$RUNNER_TEMP/report.md"
+            else
+              gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/report.md"
+            fi
+          elif [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "Mainspring presents the latest Codex and Claude Code versions again."
+          fi

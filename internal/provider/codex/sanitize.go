@@ -15,7 +15,7 @@ import (
 const (
 	Originator = "codex-tui"
 	// ClientVersion is the Codex release Mainspring presents as.
-	ClientVersion = "0.174.0"
+	ClientVersion = "0.177.3"
 	UserAgent     = "codex-tui/" + ClientVersion + " (Mac OS 26.5.2; arm64) iTerm.app/3.6.11 (codex-tui; " + ClientVersion + ")"
 	idLimit       = 64
 )
@@ -32,7 +32,7 @@ var codexHeaders = []string{
 	"Version", "X-Codex-Turn-Metadata", "X-Client-Request-Id", "X-Codex-Window-Id",
 	"Thread-Id", "Session-Id", "X-Openai-Internal-Codex-Responses-Lite", "X-Codex-Beta-Features",
 	"X-Codex-Parent-Thread-Id", "X-Openai-Subagent", "X-Codex-Turn-State",
-	"X-Codex-Exclude", "X-Codex-Exclude-Stream-Fields",
+	"X-Codex-Exclude", "X-Codex-Exclude-Stream-Fields", "X-Codex-Installation-Id",
 }
 
 func SanitizeBody(body any, inbound map[string]string) map[string]any {
