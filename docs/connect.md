@@ -106,4 +106,4 @@ Send the key as `Authorization: Bearer sk-ms-…` or as `x-api-key`.
 
 ## Web search and fetch
 
-To give your tools web search that runs on your subscriptions, add Mainspring as an MCP server too. See [Web tools](web-tools.md).
+To give your tools web search and image generation that run on your subscriptions, add Mainspring as an MCP server too. See [MCP tools](web-tools.md).

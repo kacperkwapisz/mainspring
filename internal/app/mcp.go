@@ -10,14 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kacperkwapisz/mainspring/internal/auth"
 	"github.com/kacperkwapisz/mainspring/internal/domain"
 	"github.com/kacperkwapisz/mainspring/internal/httpx"
 	"github.com/kacperkwapisz/mainspring/internal/proxy"
 )
 
-// /mcp is an MCP server (Streamable HTTP, answered as plain JSON) with two
-// tools, web_search and web_fetch, that run on the pooled Claude and Codex
-// accounts. Apps add it with the same sk-ms- key they use for /v1.
+// /mcp is an MCP server (Streamable HTTP, answered as plain JSON) with tools
+// that run on the pooled accounts: web_search and web_fetch on Claude and
+// Codex, generate_image on Codex. Apps add it with the same sk-ms- key they
+// use for /v1.
 
 // SettingWebTools turns the MCP web tools on (default) or off.
 const SettingWebTools = "mcp.webTools"
@@ -36,7 +38,7 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-func registerMCP(mux *httpx.Mux, hub *proxy.Hub) {
+func registerMCP(mux *httpx.Mux, hub *proxy.Hub, authSvc *auth.Service) {
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")
@@ -56,18 +58,26 @@ func registerMCP(mux *httpx.Mux, hub *proxy.Hub) {
 			httpx.JSON(w, http.StatusUnauthorized, map[string]any{"error": "Send a Mainspring key: Authorization: Bearer sk-ms-…"})
 			return
 		}
-		if !settingOn(hub, SettingWebTools, true) {
-			httpx.JSON(w, http.StatusNotFound, map[string]any{"error": "Web tools are turned off in Mainspring's settings"})
+		if !settingOn(hub, SettingWebTools, true) && !imageToolOn(hub) {
+			httpx.JSON(w, http.StatusNotFound, map[string]any{"error": "Mainspring's MCP tools are turned off in its settings"})
 			return
 		}
-		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		// Large enough for pictures sent to generate_image as data: URLs.
+		raw, err := io.ReadAll(io.LimitReader(r.Body, httpx.BodyLimitBytes+1))
 		if err != nil {
 			httpx.JSON(w, 400, rpcFail(nil, -32700, "Couldn't read the request"))
 			return
 		}
+		if len(raw) > httpx.BodyLimitBytes {
+			httpx.JSON(w, http.StatusRequestEntityTooLarge, rpcFail(nil, -32600, "The request is too large"))
+			return
+		}
+		// Image links use the address the caller reached Mainspring on, read
+		// the way sign-in reads it: forwarded headers only from a trusted proxy.
+		call := mcpCaller{hub: hub, key: *key, origin: authSvc.RelyingParty(r).Origin}
 		// The session headers (X-Session-ID and the like) name the caller's
-		// session, so web tools run on the account that session uses.
-		headers := httpx.InboundHeaders(r)
+		// session, so tools run on the account that session uses.
+		call.headers = httpx.InboundHeaders(r)
 		trimmed := strings.TrimSpace(string(raw))
 		if strings.HasPrefix(trimmed, "[") {
 			var batch []rpcRequest
@@ -77,7 +87,7 @@ func registerMCP(mux *httpx.Mux, hub *proxy.Hub) {
 			}
 			var out []any
 			for _, req := range batch {
-				if resp := mcpAnswer(r.Context(), hub, *key, headers, req); resp != nil {
+				if resp := call.answer(r.Context(), req); resp != nil {
 					out = append(out, resp)
 				}
 			}
@@ -93,7 +103,7 @@ func registerMCP(mux *httpx.Mux, hub *proxy.Hub) {
 			httpx.JSON(w, 400, rpcFail(nil, -32700, "That isn't valid JSON-RPC"))
 			return
 		}
-		resp := mcpAnswer(r.Context(), hub, *key, headers, req)
+		resp := call.answer(r.Context(), req)
 		if resp == nil { // a notification
 			w.WriteHeader(http.StatusAccepted)
 			return
@@ -113,7 +123,16 @@ func rpcFail(id json.RawMessage, code int, msg string) map[string]any {
 	return map[string]any{"jsonrpc": "2.0", "id": id, "error": rpcError{Code: code, Message: msg}}
 }
 
-func mcpAnswer(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, headers map[string]string, req rpcRequest) any {
+// mcpCaller is who a JSON-RPC request came from: their key, their session
+// headers, and the address they reached Mainspring on, for image links.
+type mcpCaller struct {
+	hub     *proxy.Hub
+	key     domain.LocalKey
+	headers map[string]string
+	origin  string
+}
+
+func (c mcpCaller) answer(ctx context.Context, req rpcRequest) any {
 	if len(req.ID) == 0 || string(req.ID) == "null" {
 		return nil // notifications get no answer
 	}
@@ -133,12 +152,12 @@ func mcpAnswer(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, headers
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "mainspring", "title": "Mainspring", "version": Version},
-			"instructions":    "web_search and web_fetch run on your Mainspring pool's Claude and Codex subscriptions, on the account your current session uses.",
+			"instructions":    "These tools run on your Mainspring pool's Claude and Codex subscriptions, on the account your current session uses. generate_image answers with links that work for 7 days.",
 		})
 	case "ping":
 		return rpcOK(req.ID, map[string]any{})
 	case "tools/list":
-		return rpcOK(req.ID, map[string]any{"tools": mcpTools()})
+		return rpcOK(req.ID, map[string]any{"tools": mcpTools(c.hub, c.key)})
 	case "tools/call":
 		var p struct {
 			Name      string         `json:"name"`
@@ -147,13 +166,27 @@ func mcpAnswer(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, headers
 		if json.Unmarshal(req.Params, &p) != nil {
 			return rpcFail(req.ID, -32602, "tools/call needs a name and arguments")
 		}
-		return rpcOK(req.ID, callTool(ctx, hub, key, headers, p.Name, p.Arguments))
+		return rpcOK(req.ID, c.callTool(ctx, p.Name, p.Arguments))
 	default:
 		return rpcFail(req.ID, -32601, "Mainspring's MCP server doesn't support "+req.Method)
 	}
 }
 
-func mcpTools() []any {
+// mcpTools lists the tools that are turned on. generate_image is only listed
+// when it can run: the pool has a Codex account, gpt-image-2 isn't turned off
+// and the key may use it.
+func mcpTools(hub *proxy.Hub, key domain.LocalKey) []any {
+	tools := []any{}
+	if settingOn(hub, SettingWebTools, true) {
+		tools = append(tools, webToolDefs()...)
+	}
+	if imageToolOn(hub) && imageToolUsable(hub, key) {
+		tools = append(tools, imageToolDef())
+	}
+	return tools
+}
+
+func webToolDefs() []any {
 	readOnly := map[string]any{"readOnlyHint": true, "openWorldHint": true}
 	domains := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 	return []any{
@@ -195,7 +228,22 @@ func withDesc(schema map[string]any, desc string) map[string]any {
 	return out
 }
 
-func callTool(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, headers map[string]string, name string, args map[string]any) map[string]any {
+func (c mcpCaller) callTool(ctx context.Context, name string, args map[string]any) map[string]any {
+	hub, key, headers := c.hub, c.key, c.headers
+	switch name {
+	case "web_search", "web_fetch":
+		if !settingOn(hub, SettingWebTools, true) {
+			return toolError("Web tools are turned off in Mainspring's settings")
+		}
+	case "generate_image":
+		if !imageToolOn(hub) {
+			return toolError("Image generation is turned off in Mainspring's settings")
+		}
+		// A high-quality picture can take a few minutes.
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		return generateImage(ctx, hub, key, headers, c.origin, args)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	str := func(k string) string { s, _ := args[k].(string); return strings.TrimSpace(s) }

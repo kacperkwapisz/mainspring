@@ -52,8 +52,9 @@ func TestMCPServesWebToolsToKeys(t *testing.T) {
 	if res["isError"] != true {
 		t.Fatalf("want a tool error: %v", call)
 	}
-	// Turned off in settings.
+	// Both tool switches off in settings.
 	_ = b.Hub.Settings.Set(SettingWebTools, "0")
+	_ = b.Hub.Settings.Set(SettingImageTool, "0")
 	if code, _ := mcpCall(t, b, created.Secret, `{"jsonrpc":"2.0","id":4,"method":"tools/list"}`); code != 404 {
 		t.Fatalf("turned off: %d", code)
 	}

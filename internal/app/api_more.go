@@ -40,11 +40,13 @@ var meterDims = []string{"provider", "model", "account", "key", "app"}
 
 // appLabels name each inbound API the way the panel shows it.
 var appLabels = map[string]string{
-	"claude.messages":  "Anthropic Messages",
-	"openai.chat":      "Chat Completions",
-	"openai.responses": "Responses",
-	"mcp.web_search":   "Web search",
-	"mcp.web_fetch":    "Web fetch",
+	"claude.messages":    "Anthropic Messages",
+	"openai.chat":        "Chat Completions",
+	"openai.responses":   "Responses",
+	"mcp.web_search":     "Web search",
+	"mcp.web_fetch":      "Web fetch",
+	"mcp.generate_image": "Image tool",
+	"openai.images":      "Images API",
 }
 
 const quarterMillis = 15 * 60 * 1000
@@ -925,6 +927,7 @@ func settingsView(hub *proxy.Hub) map[string]any {
 		"version":            Version,
 		"update_check":       settingOn(hub, SettingUpdateCheck, true),
 		"web_tools":          settingOn(hub, SettingWebTools, true),
+		"image_tool":         imageToolOn(hub),
 		"share_pool":         proxy.SharePool(hub),
 		"timezone":           settingString(hub, proxy.SettingTimezone),
 		"usage_retain_days":  usageRetainDays(hub),
@@ -967,6 +970,7 @@ func updateSettings(hub *proxy.Hub, body any) error {
 	setBool("claude_hour_cache", proxy.SettingClaudeHourCache)
 	setBool("update_check", SettingUpdateCheck)
 	setBool("web_tools", SettingWebTools)
+	setBool("image_tool", SettingImageTool)
 	setBool("share_pool", proxy.SettingSharePool)
 	if _, ok := m["hub_enabled"]; ok {
 		if jsonBool(m, "hub_enabled") {

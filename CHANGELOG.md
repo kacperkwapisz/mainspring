@@ -2,6 +2,12 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.13.0] - 2026-12-15
+
+- Generate and edit images from Claude Code and other MCP apps. Mainspring's MCP server has a new `generate_image` tool that runs GPT Image 2 on your ChatGPT plans, the same way `/v1/images` does. It answers with a signed link to each picture, not the picture itself, so the picture doesn't fill your app's context. Links work for 7 days, and Mainspring deletes the pictures after that. To change a picture, pass its link back in `images`. The tool is listed when your pool has a Codex account.
+- **Settings → Web tools** is now **Settings → MCP tools**, with a separate switch for image generation. `/mcp` answers `404` only when both are off.
+- Calls to `/v1/images` and the image tool are labelled **Images API** and **Image tool** on the Meter when you group by app.
+
 ## [1.12.2] - 2026-12-12
 
 - Responses requests with a plain-text `input` (`"input": "hi"`) work on Codex. Codex only reads a list of items, so Mainspring now sends the text as one user message, as the Responses API defines it. Before, these requests failed with "invalid request".

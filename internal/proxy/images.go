@@ -39,8 +39,14 @@ var imageHeaderNames = []string{"X-Codex-Imagegen-Request-Id"}
 // Images generates (edit false) or edits pictures. body is the OpenAI Images
 // API request as JSON; it is sent as the client wrote it.
 func Images(ctx context.Context, hub *Hub, key domain.LocalKey, headers map[string]string, edit bool, body map[string]any) (Result, error) {
+	return ImagesFrom(ctx, hub, key, headers, InboundImages, edit, body)
+}
+
+// ImagesFrom is Images recorded on the meter under another inbound API, such
+// as the MCP image tool.
+func ImagesFrom(ctx context.Context, hub *Hub, key domain.LocalKey, headers map[string]string, inbound domain.InboundFormat, edit bool, body map[string]any) (Result, error) {
 	started := time.Now().UnixMilli()
-	req := Request{Inbound: InboundImages, Body: body, Key: key, Stream: body["stream"] == true, InboundHeaders: headers}
+	req := Request{Inbound: inbound, Body: body, Key: key, Stream: body["stream"] == true, InboundHeaders: headers}
 	routeName := "/v1/images/generations"
 	if edit {
 		routeName = "/v1/images/edits"

@@ -82,6 +82,20 @@ func main() {
 		}
 	}()
 	go func() {
+		// At start too: a hub that restarts more often than the ticker would
+		// otherwise keep pictures past their week.
+		purge := func() {
+			if _, err := app.PurgeImages(booted.Hub); err != nil {
+				httpx.Logf("images: purge failed: %v", err)
+			}
+		}
+		purge()
+		t := time.NewTicker(time.Hour)
+		for range t.C {
+			purge()
+		}
+	}()
+	go func() {
 		// Refresh tokens first, then read limits for accounts that went quiet
 		// and resets that are hours old.
 		tick := func() {

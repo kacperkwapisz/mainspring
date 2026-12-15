@@ -190,7 +190,11 @@ With **Share pool with keys** on, every successful answer from `/v1/messages`, `
 
 ## POST /mcp
 
-An MCP server (Streamable HTTP, answered as plain JSON) with `web_search` and `web_fetch`. Needs a key. See [Web tools](web-tools.md).
+An MCP server (Streamable HTTP, answered as plain JSON) with `web_search`, `web_fetch` and `generate_image`. Needs a key. See [MCP tools](web-tools.md).
+
+## GET /images/{file}
+
+A picture `generate_image` made. Only its signed link opens it: the `exp` and `sig` in the link are checked, and the link stops working 7 days after the picture was made. It needs no key, so anyone with the link can open it until then. A link that has expired, was changed or names no picture gets `404`, as does every link while **Image generation** is off. See [Image links](web-tools.md#image-links).
 
 ## /v0/management
 

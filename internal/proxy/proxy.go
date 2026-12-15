@@ -47,7 +47,8 @@ type Hub struct {
 	Activity  *store.ActivityStore
 	Live      *live.Bus // tells open panels what changed
 	Updates   *update.Checker
-	Status    *status.Watcher // open incidents on providers' status pages
+	Status    *status.Watcher   // open incidents on providers' status pages
+	Images    *store.ImageStore // pictures the MCP image tool made
 }
 
 type Request struct {

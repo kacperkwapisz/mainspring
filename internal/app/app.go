@@ -83,6 +83,7 @@ func Create(source map[string]string) (*Booted, error) {
 		Live:     bus,
 		Updates:  update.NewChecker(Version, e.Install),
 		Status:   status.NewWatcher(),
+		Images:   store.NewImageStore(imageDir(e.DatabasePath)),
 		Executors: map[domain.ProviderID]provider.Executor{
 			domain.ProviderClaude:   claudeexec.Executor{ClientID: e.ClaudeClientID},
 			domain.ProviderCodex:    codexexec.Executor{ClientID: e.CodexClientID},
@@ -110,7 +111,8 @@ func Create(source map[string]string) (*Booted, error) {
 	registerAPI(mux, hub, authSvc)
 	registerLoginAPI(mux, hub, authSvc, logins)
 	registerUpdatesAPI(mux, hub, authSvc)
-	registerMCP(mux, hub)
+	registerMCP(mux, hub, authSvc)
+	registerImageLinks(mux, hub)
 	registerPoolAPI(mux, hub)
 	// An in-memory database (the demo, tests) gets a scripted device: a real
 	// one needs a folder to keep its keys in.
@@ -127,6 +129,15 @@ func Create(source map[string]string) (*Booted, error) {
 	tn.Handler = auth.Strict(handler)
 	startTailnet(hub, tn)
 	return &Booted{Handler: handler, Env: e, Hub: hub, Gate: authSvc, Auth: authSvc, DB: d, Tailnet: tn}, nil
+}
+
+// imageDir is where generate_image keeps pictures: next to the database, or
+// nowhere (in memory) when the database is in memory.
+func imageDir(dbPath string) string {
+	if dbPath == "" || dbPath == ":memory:" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(dbPath), "images")
 }
 
 // Settings keys owned by the routing engine.

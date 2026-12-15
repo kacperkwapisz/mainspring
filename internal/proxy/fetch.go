@@ -59,6 +59,43 @@ func FetchPage(ctx context.Context, rawURL string, maxChars int) (title, text st
 	return title, text, nil
 }
 
+// MaxInputImage bounds a picture FetchImage downloads.
+const MaxInputImage = 20 << 20
+
+// FetchImage downloads one public picture, with the same rules as FetchPage:
+// http(s) only, nothing on the local network.
+func FetchImage(ctx context.Context, rawURL string) ([]byte, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, errors.New("give a full http:// or https:// address")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Mainspring generate_image)")
+	req.Header.Set("Accept", "image/png,image/jpeg,image/webp,image/*;q=0.8")
+	res, err := publicClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return nil, fmt.Errorf("the address answered %d", res.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, MaxInputImage+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > MaxInputImage {
+		return nil, fmt.Errorf("the picture is larger than %d MB", MaxInputImage>>20)
+	}
+	if ct := http.DetectContentType(raw); !strings.HasPrefix(ct, "image/") {
+		return nil, fmt.Errorf("that address is %s, not a picture", ct)
+	}
+	return raw, nil
+}
+
 var publicClient = &http.Client{
 	Timeout: 20 * time.Second,
 	Transport: &http.Transport{
