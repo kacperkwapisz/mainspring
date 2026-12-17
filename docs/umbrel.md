@@ -13,6 +13,7 @@ Tools on your other machines can't send Umbrel's login cookie, so these paths sk
 |---|---|
 | `/v1`, `/v1/*` | A Mainspring key (`sk-ms-…`) |
 | `/mcp` | A Mainspring key |
+| `/images/*` | A signed link from `generate_image`, which works for 7 days. See [Image links](web-tools.md#image-links) |
 | `/v0/management/*` | The management key, off until you create one |
 | `/health` | Nothing; it only answers `{"ok":true}` |
 | `/docs`, `/docs/*`, `/llms.txt`, `/llms-full.txt` | Nothing; these docs |
