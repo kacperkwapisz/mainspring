@@ -158,18 +158,29 @@ var (
 
 // claudeModelEfforts guesses a Claude model's effort levels from its id, for
 // when the account's own model list (which says exactly) can't be read. Effort
-// came with Claude 4.6; xhigh with Opus 4.7, and Fable has it too. Models
-// before 4.6 get none, so clients don't ask them for adaptive thinking.
+// came with Claude 4.6; xhigh with Opus 4.7 and Sonnet 5.6, and Fable has it
+// too. Models before 4.6 get none, so clients don't ask them for adaptive
+// thinking.
 func claudeModelEfforts(id string) []string {
 	family, major, minor, ok := claudeVersion(id)
 	if !ok || major < 4 || (major == 4 && minor < 6) {
 		return nil
 	}
 	out := []string{"low", "medium", "high"}
-	if (family == "opus" || family == "fable") && (major > 4 || minor >= 7) {
+	if claudeHasXHigh(family, major, minor) {
 		out = append(out, "xhigh")
 	}
 	return append(out, "max")
+}
+
+func claudeHasXHigh(family string, major, minor int) bool {
+	switch family {
+	case "opus", "fable":
+		return major > 4 || minor >= 7
+	case "sonnet":
+		return major > 5 || (major == 5 && minor >= 6)
+	}
+	return false
 }
 
 // claudeVersion reads claude-<family>-<major>[-<minor>] and the older

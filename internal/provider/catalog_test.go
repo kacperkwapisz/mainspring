@@ -99,6 +99,30 @@ func TestCatalogExposesDiscoveryFields(t *testing.T) {
 	}
 }
 
+func TestClaudeEffortGuess(t *testing.T) {
+	noX := []string{"low", "medium", "high", "max"}
+	all := []string{"low", "medium", "high", "xhigh", "max"}
+	for _, tc := range []struct {
+		id   string
+		want []string
+	}{
+		{"claude-haiku-4-5", nil},
+		{"claude-sonnet-4-5-20250929", nil},
+		{"claude-sonnet-4-6", noX},
+		{"claude-opus-4-6", noX},
+		{"claude-opus-4-7", all},
+		{"claude-fable-5", all},
+		{"claude-sonnet-5-5", noX},
+		{"claude-sonnet-5-6", all},
+		{"claude-opus-5-6", all},
+		{"claude-haiku-5-5", noX},
+	} {
+		if got := claudeModelEfforts(tc.id); !equalStrings(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.id, got, tc.want)
+		}
+	}
+}
+
 func TestLimitsReadsOpenAISnapshotOutsideCodexAllowlist(t *testing.T) {
 	ctx, maxOut, cost, input, ok := Limits("gpt-5.2")
 	if !ok {
