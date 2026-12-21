@@ -105,13 +105,20 @@ func TestCatalogListsClaude56(t *testing.T) {
 		byID[m.ID] = m
 	}
 	all := []string{"low", "medium", "high", "xhigh", "max"}
-	for _, id := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+	for _, want := range []struct {
+		id            string
+		input, output float64
+	}{{"claude-opus-5-6", 4, 20}, {"claude-sonnet-5-6", 2, 10}} {
+		id := want.id
 		m, ok := byID[id]
 		if !ok {
 			t.Fatalf("%s missing from the built-in catalogue", id)
 		}
-		if m.ContextLength != 1000000 || m.MaxOutputTokens != 128000 || m.Cost == nil {
+		if m.ContextLength != 1000000 || m.MaxOutputTokens != 128000 {
 			t.Fatalf("%s %+v", id, m)
+		}
+		if m.Cost == nil || m.Cost.Input == nil || m.Cost.Output == nil || *m.Cost.Input != want.input || *m.Cost.Output != want.output {
+			t.Fatalf("%s cost %+v, want $%g/$%g", id, m.Cost, want.input, want.output)
 		}
 		if !equalStrings(m.Efforts, all) {
 			t.Fatalf("%s efforts %v, want %v", id, m.Efforts, all)
