@@ -3,6 +3,34 @@
     "id": "anthropic",
     "name": "Anthropic",
     "models": {
+      "claude-opus-5-6": {
+        "id": "claude-opus-5-6",
+        "name": "Claude Opus 5.6",
+        "cost": {
+          "input": 4,
+          "output": 20,
+          "cache_read": 0.2,
+          "cache_write": 5
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        }
+      },
+      "claude-sonnet-5-6": {
+        "id": "claude-sonnet-5-6",
+        "name": "Claude Sonnet 5.6",
+        "cost": {
+          "input": 2,
+          "output": 10,
+          "cache_read": 0.1,
+          "cache_write": 2.5
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        }
+      },
       "claude-fable-5-2": {
         "id": "claude-fable-5-2",
         "name": "Claude Fable 5.2",

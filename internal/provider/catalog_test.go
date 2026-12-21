@@ -99,6 +99,29 @@ func TestCatalogExposesDiscoveryFields(t *testing.T) {
 	}
 }
 
+func TestCatalogListsClaude56(t *testing.T) {
+	byID := map[string]domain.ModelInfo{}
+	for _, m := range CatalogModels(domain.ProviderClaude) {
+		byID[m.ID] = m
+	}
+	all := []string{"low", "medium", "high", "xhigh", "max"}
+	for _, id := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
+		m, ok := byID[id]
+		if !ok {
+			t.Fatalf("%s missing from the built-in catalogue", id)
+		}
+		if m.ContextLength != 1000000 || m.MaxOutputTokens != 128000 || m.Cost == nil {
+			t.Fatalf("%s %+v", id, m)
+		}
+		if !equalStrings(m.Efforts, all) {
+			t.Fatalf("%s efforts %v, want %v", id, m.Efforts, all)
+		}
+	}
+	if e := byID["claude-sonnet-4-6"].Efforts; !equalStrings(e, []string{"low", "medium", "high", "max"}) {
+		t.Fatalf("sonnet 4.6 has no xhigh: %v", e)
+	}
+}
+
 func TestLimitsReadsOpenAISnapshotOutsideCodexAllowlist(t *testing.T) {
 	ctx, maxOut, cost, input, ok := Limits("gpt-5.2")
 	if !ok {
