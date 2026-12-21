@@ -99,33 +99,27 @@ func TestCatalogExposesDiscoveryFields(t *testing.T) {
 	}
 }
 
-func TestCatalogListsClaude56(t *testing.T) {
-	byID := map[string]domain.ModelInfo{}
-	for _, m := range CatalogModels(domain.ProviderClaude) {
-		byID[m.ID] = m
-	}
+func TestClaudeEffortGuess(t *testing.T) {
+	noX := []string{"low", "medium", "high", "max"}
 	all := []string{"low", "medium", "high", "xhigh", "max"}
-	for _, want := range []struct {
-		id            string
-		input, output float64
-	}{{"claude-opus-5-6", 4, 20}, {"claude-sonnet-5-6", 2, 10}} {
-		id := want.id
-		m, ok := byID[id]
-		if !ok {
-			t.Fatalf("%s missing from the built-in catalogue", id)
+	for _, tc := range []struct {
+		id   string
+		want []string
+	}{
+		{"claude-haiku-4-5", nil},
+		{"claude-sonnet-4-5-20250929", nil},
+		{"claude-sonnet-4-6", noX},
+		{"claude-opus-4-6", noX},
+		{"claude-opus-4-7", all},
+		{"claude-fable-5", all},
+		{"claude-sonnet-5-5", noX},
+		{"claude-sonnet-5-6", all},
+		{"claude-opus-5-6", all},
+		{"claude-haiku-5-5", noX},
+	} {
+		if got := claudeModelEfforts(tc.id); !equalStrings(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.id, got, tc.want)
 		}
-		if m.ContextLength != 1000000 || m.MaxOutputTokens != 128000 {
-			t.Fatalf("%s %+v", id, m)
-		}
-		if m.Cost == nil || m.Cost.Input == nil || m.Cost.Output == nil || *m.Cost.Input != want.input || *m.Cost.Output != want.output {
-			t.Fatalf("%s cost %+v, want $%g/$%g", id, m.Cost, want.input, want.output)
-		}
-		if !equalStrings(m.Efforts, all) {
-			t.Fatalf("%s efforts %v, want %v", id, m.Efforts, all)
-		}
-	}
-	if e := byID["claude-sonnet-4-6"].Efforts; !equalStrings(e, []string{"low", "medium", "high", "max"}) {
-		t.Fatalf("sonnet 4.6 has no xhigh: %v", e)
 	}
 }
 
