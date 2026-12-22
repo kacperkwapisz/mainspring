@@ -1,0 +1,24 @@
+{
+  "$schema": "https://forkmill.com/schemas/setup.v3.json",
+  "format_version": 3,
+  "scripts": {
+    "initialize": [
+      "go mod download",
+      "go build ./...",
+      "JWT_SECRET=unused-by-build docker compose -f docker-compose.yml build"
+    ],
+    "refresh": [
+      "go mod download",
+      "JWT_SECRET=unused-by-build docker compose -f docker-compose.yml build",
+      "export JWT_SECRET=\"${JWT_SECRET:-$(openssl rand -hex 32)}\"; docker compose -f docker-compose.yml up -d --wait"
+    ],
+    "teardown": ["JWT_SECRET=unused-by-down docker compose -f docker-compose.yml down -v"]
+  },
+  "startup": [{ "name": "Demo panel", "command": "make demo", "port": 8318 }],
+  "commands": [
+    { "name": "Test", "command": "make test", "icon": "test" },
+    { "name": "Test with race detector", "command": "go test -race -count=1 ./...", "icon": "test" },
+    { "name": "Lint", "command": "test -z \"$(gofmt -l . | tee /dev/stderr)\" && go vet ./...", "icon": "lint" },
+    { "name": "Build", "command": "make build", "icon": "build" }
+  ]
+}
