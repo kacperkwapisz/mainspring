@@ -677,7 +677,7 @@
 <!-- ================= Dialogs ================= -->
 <template x-if="dialog">
   <div class="scrim" @click.self="dialog.kind !== 'keycreated' && dialog.kind !== 'hubkey' && closeDialog()" x-transition:enter="scrim-enter" x-transition:enter-start="scrim-from">
-    <div class="dialog" role="dialog" aria-modal="true" x-transition:enter="fade-enter" x-transition:enter-start="fade-from">
+    <div class="dialog" :class="dialog.kind === 'share' && 'dialog-wide'" role="dialog" aria-modal="true" x-transition:enter="fade-enter" x-transition:enter-start="fade-from">
 
       <!-- confirm -->
       <template x-if="dialog.kind === 'confirm'"><div style="display:flex;flex-direction:column;gap:20px">
@@ -893,6 +893,30 @@
             <div class="whatsnew-head"><span class="strong mono" x-text="r.version"></span><template x-if="changelog.current === r.version"><span class="badge">This version</span></template><span class="meta grow" style="text-align:right" x-text="r.date ? fmt.day(Date.parse(r.date)) : ''"></span></div>
             <ul class="notes"><template x-for="n in r.items" :key="n"><li x-html="md(n)"></li></template></ul>
           </section></template>
+        </div>
+      </div></template>
+
+      <!-- The usage picture: the canvas previewed here is the file that's copied or downloaded -->
+      <template x-if="dialog.kind === 'share'"><div style="display:flex;flex-direction:column;gap:16px">
+        <div><div class="dialog-head"><h2>Share your usage</h2><button class="btn btn-icon" @click="closeDialog()" x-html="icon('close')" x-init="$nextTick(() => $el.focus())" aria-label="Close"></button></div>
+          <div class="subtle">Counts everything that went through Mainspring. Your accounts, keys and address aren't in it</div></div>
+        <div class="share-preview" :aria-busy="dialog.state === 'loading'">
+          <canvas id="share-canvas" width="2400" height="1350" role="img" :aria-label="dialog.alt" x-show="dialog.drawn && (dialog.state === 'ready' || dialog.state === 'loading')" :class="dialog.state === 'loading' && 'stale'"></canvas>
+          <template x-if="dialog.state === 'empty'"><div class="share-msg"><div class="strong">No usage in these days</div><div class="subtle">Pick a longer span</div></div></template>
+          <template x-if="dialog.state === 'error'"><div class="share-msg"><div class="strong">Couldn't load your usage</div><div class="subtle" x-text="dialog.error"></div><button class="btn btn-secondary btn-sm" @click="drawShare()">Retry</button></div></template>
+        </div>
+        <div class="share-opts">
+          <div class="segmented" role="group" aria-label="Days"><template x-for="o in [['30d','30 days'],['90d','90 days'],['year','Year']]" :key="o[0]"><button :aria-pressed="dialog.span === o[0]" @click="setShare({ span: o[0] })" x-text="o[1]"></button></template></div>
+          <div class="segmented" role="group" aria-label="Metric"><template x-for="o in [['tokens','Tokens'],['usd','Cost'],['requests','Requests']]" :key="o[0]"><button :aria-pressed="dialog.metric === o[0]" @click="setShare({ metric: o[0] })" x-text="o[1]"></button></template></div>
+          <div class="share-shows">
+            <label class="share-show"><span>Show cost</span><button class="switch" role="switch" :aria-checked="dialog.cost || dialog.metric === 'usd' ? 'true' : 'false'" :disabled="dialog.metric === 'usd'" aria-label="Show cost" @click="setShare({ cost: !dialog.cost })"></button></label>
+            <label class="share-show"><span>Show models</span><button class="switch" role="switch" :aria-checked="dialog.models ? 'true' : 'false'" aria-label="Show models" @click="setShare({ models: !dialog.models })"></button></label>
+          </div>
+        </div>
+        <div class="dialog-foot share-foot">
+          <span class="small subtle" x-show="!canCopyImage">Copying an image needs HTTPS and a current browser</span>
+          <button class="btn" :class="canCopyImage ? 'btn-secondary' : 'btn-ink'" :disabled="dialog.state !== 'ready'" @click="downloadShare()"><span x-html="icon('download')"></span>Download</button>
+          <button class="btn btn-ink" x-show="canCopyImage" :disabled="dialog.state !== 'ready'" @click="copyShare($el)"><span x-html="icon('copy')"></span>Copy image</button>
         </div>
       </div></template>
 

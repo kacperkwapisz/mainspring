@@ -57,6 +57,7 @@
   // Interface icons: Lucide (ISC), 24px grid. Provider marks: LobeHub icons (MIT), fill-based.
   const ICON = {
     "log": "<path d=\"M13 12h8\"/> <path d=\"M13 18h8\"/> <path d=\"M13 6h8\"/> <path d=\"M3 12h1\"/> <path d=\"M3 18h1\"/> <path d=\"M3 6h1\"/> <path d=\"M8 12h1\"/> <path d=\"M8 18h1\"/> <path d=\"M8 6h1\"/>",
+    "image": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/> <circle cx=\"9\" cy=\"9\" r=\"2\"/> <path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>",
     "download": "<path d=\"M12 15V3\"/> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/> <path d=\"m7 10 5 5 5-5\"/>",
     "pool": "<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/> <path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/> <path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>",
     "sessions": "<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\"/>",
@@ -130,6 +131,16 @@
       throw new APIError(res.status, typeof e === "string" ? e : e.code, typeof e === "string" ? e : e.message);
     }
     return data;
+  }
+
+  function saveFile(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   // ---------- toasts (Ding, loaded as a module) ----------
@@ -561,6 +572,7 @@
   <div class="mt-head-r">
     <div class="segmented mt-range" role="group" aria-label="Range" data-r="range"></div>
     <button type="button" class="btn btn-secondary mt-csv" data-r="csv" aria-label="Download this table as CSV"><span>${icon("download")}</span>CSV</button>
+    <button type="button" class="btn btn-secondary mt-csv" data-r="share"><span>${icon("image")}</span>Share</button>
   </div>
 </header>
 <div class="content">
@@ -633,7 +645,7 @@
       el.body.innerHTML = Array.from({ length: 6 }, () => `<tr class="mt-skel-row"><td colspan="${COLS.length}"><div class="mt-skel mt-skel-line"></div></td></tr>`).join("");
       el.foot.innerHTML = "";
       el.crumbs.innerHTML = "";
-      el.csv.disabled = true;
+      el.csv.disabled = el.share.disabled = true;
     }
 
     // The range, metric and group controls draw from the hash alone, so they answer at once.
@@ -663,6 +675,7 @@
       else meta = `${F.day(M.from)} to ${F.day(M.to)}, today so far`;
       el.meta.textContent = meta;
       el.csv.disabled = !M.totals.requests;
+      el.share.disabled = false;
     }
     function filterLabel(f) {
       const hit = M && M.filters.find((x) => x.dim === f.dim && x.id === f.id);
@@ -1374,20 +1387,194 @@ ${labels}${empty}
         return [x.r.label, x.id ?? "", t.requests, t.tokens, t.uncached, t.cache_read, t.cache_write, t.output, t.input ? (t.cache_read / t.input).toFixed(4) : "", t.errors, Math.round(t.avg_latency_ms), t.usd.toFixed(4), x.all ? "" : x.share.toFixed(4), x.change && x.change.k === "pct" ? x.change.v.toFixed(4) : ""].map(q).join(",");
       };
       const lines = [head.map(q).join(",")].concat(rows.map(line), line(view.total));
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
-      a.download = `meter-by-${view.g}-${M.from}-to-${M.to}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      saveFile(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }), `meter-by-${view.g}-${M.from}-to-${M.to}.csv`);
+    }
+
+    // ----- the calendar image to share -----
+    // A picture of the days in a span, drawn on the canvas the dialog previews,
+    // so what's copied or downloaded is what's on screen. It counts the whole
+    // instance, never the page's filters, and names no account, key or address.
+    const Picture = (() => {
+      const W = 1200, H = 675, SCALE = 2, PAD = 64, TOP_Y = 116; // 16:9, the shape social feeds show uncropped
+      const SPANS = { "30d": 30, "90d": 90, year: 365 };
+      const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const mix = (a, b, t) => "#" + [1, 3, 5].map((i) => {
+        const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16);
+        return Math.round(x + (y - x) * t).toString(16).padStart(2, "0");
+      }).join("");
+
+      let ready = null;
+      // Always Inter: SF Pro is licensed for interfaces, not for pictures people post.
+      const assets = () => (ready ||= Promise.all([
+        new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error("Couldn't load the logo")); i.src = "/assets/mark.svg"; }),
+        ...["400 24px Inter", "500 24px Inter", "600 96px Inter", '400 20px "Geist Mono"'].map((f) => document.fonts.load(f)),
+      ]).then(([mark]) => mark).catch((e) => { ready = null; throw e; }));
+
+      async function load(span, today) {
+        const from = addDays(today, 1 - SPANS[span]);
+        const [data, mark] = await Promise.all([get(`from=${from}&to=${today}&bucket=day`), assets()]);
+        return { data, mark, span };
+      }
+
+      // What the picture says, worked out from the response alone.
+      function summary({ data, span }, { metric, cost, models }) {
+        const days = data.series.map((b) => ({ day: b.start, v: val(b.totals, metric), used: b.totals.requests > 0, before: b.start < data.first_day }));
+        let streak = 0, run = 0;
+        for (const d of days) { run = d.used ? run + 1 : 0; streak = Math.max(streak, run); }
+        const busiest = days.reduce((a, b) => (b.v > a.v ? b : a));
+        const active = days.filter((d) => d.used).length;
+        // The shade tops out at the 95th percentile, so one spike doesn't darken every other day.
+        const used = days.map((d) => d.v).filter((v) => v > 0).sort((a, b) => a - b);
+        const full = used[Math.floor((used.length - 1) * 0.95)] || 1;
+        const t = data.totals;
+        const money = (v) => (v >= 100 ? "$" + fmt.int(Math.round(v)) : fmt.usd(v));
+        const figure = {
+          tokens: { k: "Tokens", v: fmt.tokens(t.tokens), unit: "tokens" },
+          requests: { k: "Requests", v: fmt.int(t.requests), unit: "requests" },
+          usd: { k: "API-equivalent cost", v: money(t.usd), unit: "at API list prices" },
+        };
+        const others = ["tokens", "requests", "usd"].filter((m) => m !== metric && (m !== "usd" || cost)).map((m) => figure[m]);
+        const stats = [
+          ...others,
+          { k: "Longest streak", v: fmt.plural(streak, "day", "days") },
+          { k: "Busiest day", v: F.day(busiest.day) },
+          { k: "Active days", v: `${active} of ${days.filter((d) => !d.before).length}` },
+        ].slice(0, 4);
+        const ranked = data.groups.model.map((r) => ({ name: r.id, v: val(r.totals, metric) })).filter((r) => r.v > 0).sort((a, b) => b.v - a.v);
+        const total = ranked.reduce((a, r) => a + r.v, 0);
+        const from = data.from < data.first_day ? data.first_day : data.from;
+        return {
+          span, days, full, stats, hero: figure[metric],
+          dates: from === data.to ? F.day(from) : `${F.day(from)} to ${F.day(data.to)} ${data.to.slice(0, 4)}`,
+          models: models ? ranked.map((r) => ({ name: r.name, share: r.v / total })) : [],
+        };
+      }
+
+      function draw(canvas, loaded, opts) {
+        const s = summary(loaded, opts);
+        canvas.width = W * SCALE; canvas.height = H * SCALE;
+        const c = canvas.getContext("2d");
+        c.scale(SCALE, SCALE);
+        const strong = css("--color-text-strong"), subtle = css("--color-text-subtle"), ink = css("--color-ink");
+        const font = (size, weight = 400, mono) => { c.font = `${weight} ${size}px ${mono ? '"Geist Mono"' : "Inter"}, sans-serif`; };
+        const text = (str, x, y, size, color, { weight, mono, align = "left" } = {}) => {
+          font(size, weight, mono);
+          c.fillStyle = color; c.textAlign = align; c.textBaseline = "alphabetic";
+          c.fillText(str, x, y);
+          return c.measureText(str).width;
+        };
+        const box = (x, y, w, h, r, color) => { c.fillStyle = color; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+
+        c.fillStyle = css("--color-page");
+        c.fillRect(0, 0, W, H);
+        c.drawImage(loaded.mark, PAD, 50, 32, 32);
+        text("Mainspring", PAD + 44, 74, 24, strong, { weight: 500 });
+        text(s.dates, W - PAD, 74, 24, subtle, { align: "right" });
+
+        const bottom = s.models.length ? drawModels() : H - PAD;
+        const wide = s.span === "year";
+        const lead = (parseDay(s.days[0].day).getUTCDay() + 6) % 7; // weekdays before the first day in its week
+        const weeks = Math.ceil((lead + s.days.length) / 7);
+        const month = s.span === "30d"; // weeks as rows, like a wall calendar; the longer spans have weeks as columns
+        const pitch = wide ? (W - 2 * PAD) / (weeks - 0.15) : month ? 56 : 46;
+        const gridW = (month ? 7 : weeks) * pitch, gridH = (month ? weeks : 7) * pitch;
+        const LABELS = 32, STAT = 64;
+
+        if (wide) {
+          const free = bottom - TOP_Y - (96 + LABELS + gridH + STAT), gap = free / 4;
+          let y = TOP_Y + gap;
+          const w = drawHero(PAD, y + 80, 700);
+          text(s.hero.unit, PAD + w + 18, y + 80, 32, subtle);
+          y += 96 + gap;
+          drawDays(PAD, y + LABELS);
+          y += LABELS + gridH + gap;
+          s.stats.forEach((x, i) => drawStat(x, PAD + i * (W - 2 * PAD) / 4, y));
+        } else {
+          const y = TOP_Y + (bottom - TOP_Y - LABELS - gridH) / 2;
+          const gx = W - PAD - gridW + pitch * 0.15, left = gx - PAD - 48;
+          drawDays(gx, y + LABELS);
+          const top = y + (LABELS + gridH - 336) / 2;
+          drawHero(PAD, top + 76, left);
+          text(s.hero.unit, PAD, top + 128, 32, subtle);
+          s.stats.forEach((x, i) => drawStat(x, PAD + (i % 2) * Math.min(left / 2, 240), top + 176 + (i >> 1) * 96));
+        }
+
+        // Shrinks a long figure to its column.
+        function drawHero(x, y, max) {
+          let size = 104;
+          font(size, 600);
+          size = Math.min(size, Math.floor(size * max / c.measureText(s.hero.v).width));
+          return text(s.hero.v, x, y, size, ink, { weight: 600 });
+        }
+        function drawStat({ k, v }, x, y) {
+          text(k, x, y + 20, 20, subtle);
+          text(v, x, y + 56, 30, strong, { weight: 500 });
+        }
+        function drawDays(x0, y0) {
+          const size = pitch * 0.85, r = Math.max(3, size * 0.18);
+          const low = css("--color-series-5"), empty = css("--color-surface-hover");
+          if (month) WEEKDAYS.forEach((d, i) => text(d, x0 + i * pitch + size / 2, y0 - 14, 18, subtle, { align: "center" }));
+          let labelEnd = -Infinity;
+          s.days.forEach((d, i) => {
+            const cell = lead + i, week = Math.floor(cell / 7), wd = cell % 7;
+            const x = x0 + (month ? wd : week) * pitch, y = y0 + (month ? week : wd) * pitch;
+            const t = Math.min(1, d.v / s.full);
+            if (d.before) {
+              c.strokeStyle = empty; c.lineWidth = 1;
+              c.beginPath(); c.roundRect(x + 0.5, y + 0.5, size - 1, size - 1, r); c.stroke();
+            } else box(x, y, size, size, r, d.v > 0 ? mix(low, ink, t) : empty);
+            const date = +d.day.slice(8);
+            if (month) text(String(date), x + size / 2, y + size / 2 + 6, 18, d.v > 0 && t > 0.25 ? css("--color-on-ink") : d.before ? css("--color-text-muted") : strong, { align: "center" });
+            // A month is named over the first column that starts in it, when there's room.
+            else if ((i === 0 || date === 1) && x >= labelEnd) {
+              const next = i === 0 && s.days.findIndex((e, j) => j > 0 && e.day.endsWith("-01"));
+              if (i === 0 && next > 0 && (Math.floor((lead + next) / 7) - week) * pitch < 44) return;
+              labelEnd = x + text(F.month(d.day), x, y0 - 14, 18, subtle) + 8;
+            }
+          });
+        }
+        // The top models as one bar and its legend. Returns where the space above it ends.
+        function drawModels() {
+          const tones = [4, 2, 3, 1, 5].map((n) => css(`--color-series-${n}`)), SIZE = 20, GAP = 32, SW = 22;
+          const width = (e) => { font(SIZE, 400, e.mono); const n = c.measureText(e.name).width; font(SIZE); return SW + n + 10 + c.measureText(F.share(e.share)).width; };
+          const short = (n) => (n.length > 28 ? n.slice(0, 27) + "…" : n);
+          let list;
+          for (let n = Math.min(4, s.models.length); n >= 1; n--) {
+            list = s.models.slice(0, n).map((m) => ({ ...m, name: short(m.name), mono: true }));
+            const rest = s.models.slice(n).reduce((a, m) => a + m.share, 0);
+            if (rest > 0) list.push({ name: "Other", share: rest });
+            if (list.reduce((a, e) => a + width(e) + GAP, -GAP) <= W - 2 * PAD) break;
+          }
+          const barY = H - PAD - 44, room = W - 2 * PAD - 3 * (list.length - 1);
+          let x = PAD, lx = PAD;
+          list.forEach((e, i) => {
+            const w = room * e.share;
+            box(x, barY, w, 10, Math.min(3, w / 2), tones[i]);
+            x += w + 3;
+            box(lx, H - PAD - 13, 12, 12, 3, tones[i]);
+            const n = text(e.name, lx + SW, H - PAD, SIZE, strong, { mono: e.mono });
+            text(F.share(e.share), lx + SW + n + 10, H - PAD, SIZE, subtle);
+            lx += width(e) + GAP;
+          });
+          return barY;
+        }
+        return `${s.hero.v} ${s.hero.unit}, ${s.dates}. ${s.stats.map((x) => `${x.k}: ${x.v}`).join(". ")}`;
+      }
+
+      return { load, draw };
+    })();
+    function share() {
+      if (!M) return;
+      const days = daysIn(M.first_day, M.today);
+      const span = S.range === "all" ? (days > 90 ? "year" : "90d") : S.range === "90d" ? "90d" : "30d";
+      app.openShare({ span, metric: S.metric, today: M.today });
     }
 
     // ----- events -----
     function wire() {
       wireChart();
       on(root, "click", (e) => {
-        const t = e.target.closest("[data-range],[data-clear-span],[data-metric],[data-group],[data-chip],[data-sort],[data-crumb],[data-retry],[data-all],[data-r='back'],[data-r='csv'],tbody tr[data-id]");
+        const t = e.target.closest("[data-range],[data-clear-span],[data-metric],[data-group],[data-chip],[data-sort],[data-crumb],[data-retry],[data-all],[data-r='back'],[data-r='csv'],[data-r='share'],tbody tr[data-id]");
         if (!t) return;
         const d = t.dataset;
         if (d.range) {
@@ -1411,6 +1598,7 @@ ${labels}${empty}
         else if (t.hasAttribute("data-all")) commit({ ...S, filters: [] }, { push: true, anim: "fade" });
         else if (d.r === "back") back();
         else if (d.r === "csv") csv();
+        else if (d.r === "share") share();
         else if (d.id != null) drill(d.id, e.detail === 0);
       });
       on(el.body, "keydown", (e) => {
@@ -1453,7 +1641,7 @@ ${labels}${empty}
     }
 
     return {
-      mount, unmount,
+      mount, unmount, Picture,
       // Called by the router (and Back) and by live updates.
       load(opts = {}) {
         if (opts.live) return load({ live: true });
@@ -1807,6 +1995,46 @@ ${labels}${empty}
       // A live update refreshes in place; anything else rereads the hash.
       loadMeter(live) { return Meter.load({ live }); },
       mountMeter(el) { Meter.mount(el, this); },
+
+      // ----- the usage picture (Meter, Share) -----
+      openShare({ span, metric, today }) {
+        this.openDialog("share", { span, metric, today, cost: true, models: true, state: "loading", alt: "" });
+        this.$nextTick(() => this.drawShare());
+      },
+      setShare(change) {
+        Object.assign(this.dialog, change);
+        this.drawShare();
+      },
+      get canCopyImage() { return !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem); },
+      async drawShare() {
+        const d = this.dialog, { span } = d;
+        const waiting = setTimeout(() => { if (d.span === span) d.state = "loading"; }, 150); // a cached span redraws without a flash
+        try {
+          const loaded = await Meter.Picture.load(span, d.today);
+          if (this.dialog !== d || d.span !== span) return;
+          const empty = !loaded.data.totals.requests;
+          if (!empty) d.alt = Meter.Picture.draw(document.getElementById("share-canvas"), loaded, { metric: d.metric, cost: d.cost, models: d.models });
+          d.drawn = span;
+          d.state = empty ? "empty" : "ready";
+        } catch (e) {
+          if (this.dialog === d && d.span === span) { d.state = "error"; d.error = e.message; }
+        } finally { clearTimeout(waiting); }
+      },
+      sharePNG() {
+        return new Promise((resolve, reject) => document.getElementById("share-canvas").toBlob((b) => (b ? resolve(b) : reject(new Error("The browser couldn't make the image"))), "image/png"));
+      },
+      // The clipboard gets the promise, not the finished image: Safari only
+      // allows the write while the click is being handled.
+      async copyShare(el) {
+        try { await navigator.clipboard.write([new ClipboardItem({ "image/png": this.sharePNG() })]); }
+        catch { T.err("Couldn't copy the image", "Download it instead"); return; }
+        this.showCopied("the image", el);
+      },
+      async downloadShare() {
+        const name = `mainspring-${this.dialog.span}-to-${this.dialog.today}.png`;
+        try { saveFile(await this.sharePNG(), name); }
+        catch (e) { T.err("Couldn't download the image", e.message); }
+      },
       async loadSources() {
         if (!this.pool) this.loadPool();
         const usage = api("GET", "/api/meter?range=30d").then((u) => { this.usage30 = u; }).catch(() => {});
@@ -2239,6 +2467,9 @@ ${labels}${empty}
         el = el || (window.event && window.event.currentTarget);
         try { await navigator.clipboard.writeText(text); }
         catch { T.err("Couldn't copy", "Select the text and copy it yourself"); return; }
+        this.showCopied(what, el);
+      },
+      showCopied(what, el) {
         const status = document.getElementById("copy-status");
         if (status) status.textContent = `Copied ${what}`;
         const icon = el && el.querySelector && el.querySelector("svg");

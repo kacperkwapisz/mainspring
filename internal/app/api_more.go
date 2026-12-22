@@ -166,6 +166,7 @@ type meterBadRequest struct{ error }
 type meterQuery struct {
 	rng      string
 	from, to time.Time // local midnights, both days included
+	daily    bool      // one bucket per day, however long the span
 	filters  map[string]string
 }
 
@@ -203,6 +204,13 @@ func parseMeterDay(name, raw string, loc *time.Location) (time.Time, error) {
 func parseMeterQuery(v url.Values, today, firstDay time.Time) (meterQuery, error) {
 	q := meterQuery{rng: v.Get("range"), filters: map[string]string{}}
 	loc := today.Location()
+	switch v.Get("bucket") {
+	case "":
+	case "day":
+		q.daily = true
+	default:
+		return q, fmt.Errorf("bucket must be day, or left out")
+	}
 	fromRaw, toRaw := v.Get("from"), v.Get("to")
 	if (fromRaw == "") != (toRaw == "") {
 		return q, fmt.Errorf("send both from and to, or neither")
@@ -433,6 +441,7 @@ func meterView(hub *proxy.Hub, v url.Values, loc *time.Location) (*meterResponse
 	days := int(dayNumber(q.to)-dayNumber(q.from)) + 1
 	bucket := "day"
 	switch {
+	case q.daily:
 	case days == 1:
 		bucket = "hour"
 	case days > 92:
