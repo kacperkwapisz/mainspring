@@ -27,7 +27,11 @@ Base style: `dense-neutral` (dark values), adapted below. Rules come from the `d
   - `--tst-radius: 14px`, `--tst-bg: var(--color-surface-hover)`, `--tst-fg: var(--color-text-strong)`.
   - Sound off.
   - Used only for one-off actions finishing or failing.
-- **Meter:** a time chart leads (bars stacked by the top 4 models in greys, drag to pick a span, click a bar for one day), with the stat strip under it and one sortable table you drill into (group by model, account, key, app or day). Chosen over a calendar/heatmap page and per-account small multiples (December 2026 prototypes). The calendar returns later as a shareable image, not a panel page.
+- **Meter:** a time chart leads (bars stacked by the top 4 models in greys, drag to pick a span, click a bar for one day), with the stat strip under it and one sortable table you drill into (group by model, account, key, app or day). Chosen over a calendar/heatmap page and per-account small multiples (December 2026 prototypes). The calendar is a shareable image, not a panel page.
+- **Share image** (Meter, Share): `Meter.Picture` in `app.js` draws the PNG on the canvas the dialog previews.
+  - 1200×675 at 2×, always dark, in the panel's tokens. Always Inter and Geist Mono, never SF Pro.
+  - Days are shaded from `--color-series-5` to `--color-ink`, no accent. 30 days is a wall calendar with dates; 90 days and a year have weeks as columns.
+  - It never names accounts, keys or addresses, and ignores the page's filters.
 - **Screenshot mode:** sensitive text (emails, keys, addresses, tailnet, IPs) is blurred with made-up text of the same shape underneath. Not `example.com` stand-ins: those make screenshots look fake.
 - **Panel sign-in:** WebAuthn only, with no password.
   - Security keys are registered as non-discoverable FIDO2 credentials (`residentKey: discouraged`, `cross-platform`, hint `security-key`), so they don't use a YubiKey passkey slot.

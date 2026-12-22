@@ -497,6 +497,7 @@ func TestMeterQueryMessages(t *testing.T) {
 		"?from=2026-02-30&to=2026-03-01":      "from is 2026-02-30, and that date doesn't exist",
 		"?from=2026-02-01&to=2026-02-1":       "write to as YYYY-MM-DD",
 		"?range=all&from=2026-01-01&to=2026-": "write to as YYYY-MM-DD",
+		"?range=30d&bucket=week":              "bucket must be day, or left out",
 	} {
 		code, out := apiCall(t, b, http.MethodGet, "/api/meter"+q, nil)
 		if code != 400 || out["error"].(map[string]any)["message"] != want {
@@ -505,6 +506,32 @@ func TestMeterQueryMessages(t *testing.T) {
 	}
 	if code, _ := apiCall(t, b, http.MethodGet, "/api/meter?range=custom&from=2026-02-01&to=2026-02-03", nil); code != 200 {
 		t.Fatalf("custom with its days is what the response says: %d", code)
+	}
+}
+
+func TestMeterDailyBuckets(t *testing.T) {
+	b := bootAPI(t)
+	setZone(t, b, "UTC")
+	now := time.Date(2026, 6, 10, 12, 20, 0, 0, time.UTC)
+	fixMeterNow(t, now)
+	meterEvent(t, b, now.AddDate(0, 0, -364), domain.UsageEvent{USD: 1})
+	meterEvent(t, b, now, domain.UsageEvent{USD: 1})
+
+	const year = "?from=2025-06-11&to=2026-06-10"
+	if m := getMeter(t, b, year); m["bucket"] != "week" {
+		t.Fatalf("a year is in weeks unless asked otherwise: %v", m["bucket"])
+	}
+	m := getMeter(t, b, year+"&bucket=day")
+	series := m["series"].([]any)
+	if m["bucket"] != "day" || len(series) != 365 {
+		t.Fatalf("bucket %v, %d buckets", m["bucket"], len(series))
+	}
+	first, last := series[0].(map[string]any), series[364].(map[string]any)
+	if first["start"] != "2025-06-11" || requests(first["totals"]) != 1 || last["start"] != "2026-06-10" || requests(last["totals"]) != 1 {
+		t.Fatalf("first %v, last %v", first, last)
+	}
+	if m = getMeter(t, b, "?range=today&bucket=day"); len(m["series"].([]any)) != 1 {
+		t.Fatalf("one day is one bucket: %v", m["series"])
 	}
 }
 

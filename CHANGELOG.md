@@ -2,6 +2,11 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.14.0] - 2026-12-22
+
+- Share your usage as a picture. **Share** on the Meter draws a calendar of your last 30 days, 90 days or year, with your totals, longest streak, busiest day and top models. Copy it straight into a post or download it as a PNG. Your accounts, keys and address are never in it, and you can hide the cost and the model names.
+- On phones, the Meter's CSV button no longer runs off the side of the screen.
+
 ## [1.13.1] - 2026-12-21
 
 - Adds Claude Opus 5.6 and Sonnet 5.6, with their prices for the meter. Installs that already downloaded today's models.dev list had them; new installs and ones that can't reach models.dev now have them too.

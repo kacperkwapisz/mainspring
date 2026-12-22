@@ -10,6 +10,7 @@ The **Meter** page in the panel shows what went through Mainspring: requests, to
 - Pick a range (today, 7, 30 or 90 days, or everything), or drag across the chart to pick days. Days start at midnight in the instance's [timezone](configuration.md).
 - The chart splits each day by model. The table under it groups usage by model, account, key, app or day. Click a row to narrow the page to it; Back undoes that.
 - Each number is compared with a span of the same length just before the range, which ends at the same time of day while the range includes today. In the Day grouping each row is compared with the hour, day or week before it. **CSV** downloads the table as shown.
+- **Share** makes a picture of your usage to post: a calendar of the last 30 days, 90 days or year, shaded by tokens, cost or requests. Copy it or download it as a PNG. It counts all your usage, whatever the page is filtered to, and leaves out your accounts, keys and address. You can also hide the cost and the model names. Copying needs HTTPS; downloading works anywhere.
 - The page address keeps the range, filters and grouping, so a view can be bookmarked or shared.
 
 **Sources** shows each model's and each source's requests over the last 30 days, linking to the Meter. Usage is kept until you choose otherwise under **Settings → Usage history**.
