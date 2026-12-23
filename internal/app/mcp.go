@@ -152,7 +152,7 @@ func (c mcpCaller) answer(ctx context.Context, req rpcRequest) any {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "mainspring", "title": "Mainspring", "version": Version},
-			"instructions":    "These tools run on your Mainspring pool's Claude and Codex subscriptions, on the account your current session uses. generate_image answers with links that work for 7 days.",
+			"instructions":    "These tools run on your Mainspring pool's Claude and Codex subscriptions, on the account your current session uses. generate_image can also run on a Google API key, and answers with links that work for 7 days.",
 		})
 	case "ping":
 		return rpcOK(req.ID, map[string]any{})
@@ -173,15 +173,17 @@ func (c mcpCaller) answer(ctx context.Context, req rpcRequest) any {
 }
 
 // mcpTools lists the tools that are turned on. generate_image is only listed
-// when it can run: the pool has a Codex account, gpt-image-2 isn't turned off
-// and the key may use it.
+// when it can run: the pool has a Codex account or a Google API key, with an
+// image model that isn't turned off and that the key may use.
 func mcpTools(hub *proxy.Hub, key domain.LocalKey) []any {
 	tools := []any{}
 	if settingOn(hub, SettingWebTools, true) {
 		tools = append(tools, webToolDefs()...)
 	}
-	if imageToolOn(hub) && imageToolUsable(hub, key) {
-		tools = append(tools, imageToolDef())
+	if imageToolOn(hub) {
+		if models := imageToolModels(hub, key); len(models) > 0 {
+			tools = append(tools, imageToolDef(models))
+		}
 	}
 	return tools
 }

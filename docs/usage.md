@@ -39,7 +39,7 @@ T3 Code reads limits from hubs that speak CLIProxyAPI's management API, which Ma
 2. In T3 Code, open **Settings → Providers → Usage providers** and choose **Add hub**.
 3. Pick **CLI Proxy**, enter Mainspring's address without a path, like `https://mainspring.your-tailnet.ts.net`, and paste the management key.
 
-The accounts then show under **Usage → Limits**, each with the models it serves. Only Claude, Codex and Grok accounts appear, because T3 Code reads those providers' own usage formats. Cursor, OpenCode and OpenAI-compatible accounts don't.
+The accounts then show under **Usage → Limits**, each with the models it serves. Only Claude, Codex and Grok accounts appear, because T3 Code reads those providers' own usage formats. Cursor, OpenCode, Google and OpenAI-compatible accounts don't.
 
 The management key can read limits, clear an account's cooldown and spend one of an account's [resets](routing.md#resets). It can't send prompts. **Replace key** under **Settings → Usage hub** stops the old one working.
 

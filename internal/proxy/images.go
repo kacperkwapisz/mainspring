@@ -12,14 +12,16 @@ import (
 	"github.com/kacperkwapisz/mainspring/internal/domain"
 	"github.com/kacperkwapisz/mainspring/internal/httpx"
 	"github.com/kacperkwapisz/mainspring/internal/provider"
+	"github.com/kacperkwapisz/mainspring/internal/provider/google"
 	"github.com/kacperkwapisz/mainspring/internal/route"
 	"github.com/kacperkwapisz/mainspring/internal/translate"
 )
 
-// Images run on the Codex accounts in the pool: a ChatGPT plan includes image
-// generation, which Codex's own image tool uses. A call goes to the account
-// the calling session is on, else the one the router picks, and moves on when
-// that account can't make images right now.
+// Images run on the Codex accounts in the pool (a ChatGPT plan includes image
+// generation, which Codex's own image tool uses), and Google's image models on
+// its API keys. A call goes to the account the calling session is on, else the
+// one the router picks, and moves on when that account can't make images right
+// now.
 
 // InboundImages is the OpenAI Images API (/v1/images/generations and /edits).
 const InboundImages domain.InboundFormat = "openai.images"
@@ -32,6 +34,16 @@ type imageMaker interface {
 // maxImageResponse bounds a buffered Images answer. Pictures come back as
 // base64, a few MB each, and a request may ask for several.
 const maxImageResponse = 128 << 20
+
+// imageProvider picks who makes the picture. ChatGPT serves its own image model
+// whatever a request names, so everything that isn't Google's goes to Codex.
+// connect says how to add an account.
+func imageProvider(model string) (p domain.ProviderID, connect string) {
+	if google.IsImageModel(model) {
+		return domain.ProviderGoogle, "add a Google API key under Add account"
+	}
+	return domain.ProviderCodex, "connect a ChatGPT account under Sources; images run on its plan"
+}
 
 // imageHeaderNames are the upstream response headers an Images answer keeps.
 var imageHeaderNames = []string{"X-Codex-Imagegen-Request-Id"}
@@ -58,7 +70,7 @@ func ImagesFrom(ctx context.Context, hub *Hub, key domain.LocalKey, headers map[
 	if modelDisabled(DisabledModels(hub), model) {
 		return failOut(req, 404, httpx.KindModel, "", model, model+" is turned off in Mainspring", "turn it on under Sources → Models in the panel"), nil
 	}
-	p := domain.ProviderCodex
+	p, connect := imageProvider(model)
 	if res, capped, err := dailyCapReached(hub, req, model); err != nil || capped {
 		return res, err
 	}
@@ -67,14 +79,14 @@ func ImagesFrom(ctx context.Context, hub *Hub, key domain.LocalKey, headers map[
 	}
 	ex, ok := hub.Executors[p].(imageMaker)
 	if !ok {
-		return failOut(req, 503, httpx.KindNoCredential, string(p), model, "no Codex account can make images", "connect a ChatGPT account under Sources"), nil
+		return failOut(req, 503, httpx.KindNoCredential, string(p), model, "no "+providerName(p)+" account can make images", connect), nil
 	}
 	all, err := hopCredentials(hub, p, model)
 	if err != nil {
 		return Result{}, err
 	}
 	if len(all) == 0 {
-		return failOut(req, 503, httpx.KindNoCredential, string(p), model, "no Codex account is connected", "connect a ChatGPT account under Sources; images run on its plan"), nil
+		return failOut(req, 503, httpx.KindNoCredential, string(p), model, "no "+providerName(p)+" account is connected", connect), nil
 	}
 	router := hub.router()
 	creds, backAt := imageCandidates(router, p, all, route.SessionKey(headers, nil, key.ID))
@@ -145,7 +157,7 @@ func ImagesFrom(ctx context.Context, hub *Hub, key domain.LocalKey, headers map[
 			break
 		}
 		if !json.Valid(raw) {
-			last = provider.ExecuteResult{OK: false, Status: 502, Message: "Codex answered with something that isn't JSON"}
+			last = provider.ExecuteResult{OK: false, Status: 502, Message: providerName(p) + " answered with something that isn't JSON"}
 			break
 		}
 		httpx.LogOK(string(p), model, routeName)
@@ -153,7 +165,7 @@ func ImagesFrom(ctx context.Context, hub *Hub, key domain.LocalKey, headers map[
 		return Result{OK: true, Status: res.StatusCode, Raw: raw, Header: out}, nil
 	}
 	if last.Status == 0 {
-		last = provider.ExecuteResult{Status: 502, Message: "every Codex account failed"}
+		last = provider.ExecuteResult{Status: 502, Message: "every " + providerName(p) + " account failed"}
 	}
 	res := withIncident(hub, p, last.Status, failFromExec(req, p, model, last))
 	recordFail(hub, req, p, model, "", started, res)

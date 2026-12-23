@@ -3,7 +3,7 @@
 //
 // Anthropic and Cursor publish Statuspage JSON and OpenAI publishes
 // incident.io's; xAI's page names no component for the Grok API and OpenCode
-// has none, so Grok and OpenCode aren't followed.
+// has none, so Grok and OpenCode aren't followed. Google isn't either.
 package status
 
 import (

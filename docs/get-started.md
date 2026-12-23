@@ -31,7 +31,7 @@ Open the panel over HTTPS or on `localhost`, enter the code and add a key. Add a
 
 ## Add accounts
 
-Choose **Add account** on the Pool page and pick a provider. Claude and Codex open their own sign-in page; Grok uses a device code; Cursor, OpenCode Console and OpenAI-compatible APIs take a sign-in or a key. [Accounts and providers](providers.md) covers each one.
+Choose **Add account** on the Pool page and pick a provider. Claude and Codex open their own sign-in page; Grok uses a device code; Cursor, OpenCode Console and OpenAI-compatible APIs take a sign-in or a key, and Google takes an API key. [Accounts and providers](providers.md) covers each one.
 
 Add as many accounts of a provider as you have. Mainspring spreads new sessions across them by when each one's limit resets.
 

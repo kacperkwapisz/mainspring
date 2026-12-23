@@ -292,6 +292,8 @@ func providerName(p domain.ProviderID) string {
 		return "OpenCode Console"
 	case domain.ProviderOpenAI:
 		return "OpenAI-compatible"
+	case domain.ProviderGoogle:
+		return "Google"
 	}
 	return string(p)
 }

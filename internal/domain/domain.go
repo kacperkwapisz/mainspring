@@ -18,13 +18,14 @@ const (
 	ProviderCursor   ProviderID = "cursor"
 	ProviderOpenAI   ProviderID = "openai"
 	ProviderOpenCode ProviderID = "opencode"
+	ProviderGoogle   ProviderID = "google"
 )
 
-var Providers = []ProviderID{ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode}
+var Providers = []ProviderID{ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode, ProviderGoogle}
 
 func IsProviderID(v string) bool {
 	switch ProviderID(v) {
-	case ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode:
+	case ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode, ProviderGoogle:
 		return true
 	default:
 		return false
@@ -182,11 +183,12 @@ func tierSize(raw json.RawMessage) (int, error) {
 }
 
 type ModelCostJSON struct {
-	Input      *float64        `json:"input,omitempty"`
-	Output     *float64        `json:"output,omitempty"`
-	CacheRead  *float64        `json:"cache_read,omitempty"`
-	CacheWrite *float64        `json:"cache_write,omitempty"`
-	Tiers      []ModelCostTier `json:"tiers,omitempty"`
+	Input       *float64        `json:"input,omitempty"`
+	Output      *float64        `json:"output,omitempty"`
+	OutputImage *float64        `json:"output_image,omitempty"` // a picture's tokens, when they cost more than Output
+	CacheRead   *float64        `json:"cache_read,omitempty"`
+	CacheWrite  *float64        `json:"cache_write,omitempty"`
+	Tiers       []ModelCostTier `json:"tiers,omitempty"`
 }
 
 // UnmarshalJSON keeps only context tiers with a threshold, smallest first.
@@ -224,16 +226,18 @@ func (c *ModelCostJSON) UnmarshalJSON(b []byte) error {
 }
 
 type ModelInfo struct {
-	ID              string         `json:"id"`
-	Object          string         `json:"object"`
-	OwnedBy         string         `json:"owned_by"`
-	Name            string         `json:"name,omitempty"`
-	DisplayName     string         `json:"display_name,omitempty"`
-	ContextLength   int            `json:"context_length,omitempty"`
-	MaxOutputTokens int            `json:"max_output_tokens,omitempty"`
-	Input           []string       `json:"input,omitempty"`
-	InputModalities []string       `json:"input_modalities,omitempty"`
-	Reasoning       bool           `json:"reasoning,omitempty"`
-	Efforts         []string       `json:"efforts,omitempty"`
-	Cost            *ModelCostJSON `json:"cost,omitempty"`
+	ID              string   `json:"id"`
+	Object          string   `json:"object"`
+	OwnedBy         string   `json:"owned_by"`
+	Name            string   `json:"name,omitempty"`
+	DisplayName     string   `json:"display_name,omitempty"`
+	ContextLength   int      `json:"context_length,omitempty"`
+	MaxOutputTokens int      `json:"max_output_tokens,omitempty"`
+	Input           []string `json:"input,omitempty"`
+	InputModalities []string `json:"input_modalities,omitempty"`
+	// OutputModalities is set for models that don't answer with text.
+	OutputModalities []string       `json:"output_modalities,omitempty"`
+	Reasoning        bool           `json:"reasoning,omitempty"`
+	Efforts          []string       `json:"efforts,omitempty"`
+	Cost             *ModelCostJSON `json:"cost,omitempty"`
 }

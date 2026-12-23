@@ -91,6 +91,7 @@ func SeedDemo(b *Booted) error {
 	cursor := add(domain.ProviderCursor, "alex@example.com", "Pro", nil)
 	grok := add(domain.ProviderGrok, "alex@example.com", "SuperGrok", nil)
 	oc := add(domain.ProviderOpenCode, "Service key", "", nil)
+	add(domain.ProviderGoogle, "Gemini key", "", nil)
 	add(domain.ProviderOpenAI, "openrouter", "", map[string]any{"base_url": "http://127.0.0.1:9/v1", "slug": "openrouter", "kind": "openai"})
 
 	// Keys.

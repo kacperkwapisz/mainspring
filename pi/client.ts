@@ -16,15 +16,20 @@ export interface ServedModel {
 	context_length?: number;
 	max_output_tokens?: number;
 	input?: string[];
+	// Set for models that don't answer with text, like ["image"].
+	output_modalities?: string[];
 	reasoning?: boolean;
 	efforts?: string[];
 	// The pi API that keeps the model's features: anthropic-messages,
-	// openai-responses or openai-completions. Older Mainsprings leave it out.
+	// openai-responses or openai-completions, or openai-images for an image
+	// model. Older Mainsprings leave it out.
 	api?: string;
 	// API list prices in USD per million tokens, when Mainspring knows them.
 	cost?: {
 		input?: number;
 		output?: number;
+		// What a picture's output tokens cost, for image models.
+		output_image?: number;
 		cache_read?: number;
 		cache_write?: number;
 		// Rates that replace the base ones once a request's input passes a size.
@@ -205,7 +210,7 @@ export interface ImageAnswer {
 	usage?: { input_tokens?: number; output_tokens?: number };
 }
 
-/** Generates (or, with edit, edits) pictures on a ChatGPT plan in the pool. */
+/** Generates (or, with edit, edits) pictures on an account in the pool. */
 export function generateImage(config: Config, body: Record<string, unknown>, edit: boolean, signal?: AbortSignal, headers: Record<string, string> = {}): Promise<ImageAnswer> {
 	return call<ImageAnswer>(config, edit ? "/v1/images/edits" : "/v1/images/generations", {
 		method: "POST",

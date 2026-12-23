@@ -2,6 +2,13 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.15.0] - 2026-12-23
+
+- Make images with Google's Nano Banana models. **Add account → Google** takes a Gemini API key, and `/v1/images/generations` and `/v1/images/edits` then serve the image models it can use, such as `gemini-nano-banana-3`. Mainspring translates between OpenAI's Images API and Google's, and refuses what Google can't do, like `quality` or a `mask`, before anything is billed. Google bills each picture to your key, from about $0.034.
+- `generate_image` has a `model` option for Google's models. Without it, pictures still run on your ChatGPT plan when you have a Codex account.
+- The Meter prices Google's pictures at Google's image rate, not the lower text rate that models.dev lists.
+- pi gets Google's image models too. Run `pi update` to get them; an older extension shows them as chat models, which they refuse.
+
 ## [1.14.0] - 2026-12-22
 
 - Share your usage as a picture. **Share** on the Meter draws a calendar of your last 30 days, 90 days or year, with your totals, longest streak, busiest day and top models. Copy it straight into a post or download it as a PNG. Your accounts, keys and address are never in it, and you can hide the cost and the model names.

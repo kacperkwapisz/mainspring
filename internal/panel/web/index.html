@@ -258,7 +258,7 @@
           <div class="split">
             <section class="card">
               <div class="card-head"><div class="title-row"><div style="display:flex;gap:10px;align-items:baseline"><span class="card-title">Other sources</span><span class="meta">No reset windows</span></div><span class="small muted" x-show="pool.others.length">Requests today</span></div></div>
-              <template x-if="!pool.others.length"><div class="list-row subtle" style="padding:12px 15px">Cursor, Grok, OpenCode Console and OpenAI-compatible APIs show up here</div></template>
+              <template x-if="!pool.others.length"><div class="list-row subtle" style="padding:12px 15px">Cursor, Grok, OpenCode Console, Google and OpenAI-compatible APIs show up here</div></template>
               <template x-for="s in pool.others" :key="s.id">
                 <div class="list-row" style="cursor:pointer" @click="openDrawer(s.id)">
                   <span class="strong" style="width:128px;flex-shrink:0" x-text="PROVIDERS[s.provider]?.name === 'OpenAI-compatible' ? s.label : PROVIDERS[s.provider]?.name"></span>
@@ -555,7 +555,7 @@
               <div class="head"><div class="t">MCP tools</div><div class="d">Apps add Mainspring as an MCP server at <span class="mono">/mcp</span>, with a Mainspring key. Each call runs on the Claude or Codex account the app's session already uses</div></div>
               <div class="card">
                 <div class="setting-row"><div class="name">Web search and fetch</div><div class="desc"><span class="mono">web_search</span> and <span class="mono">web_fetch</span>, on Claude and Codex</div><span class="switch-hit"><button class="switch" role="switch" :aria-checked="settings.web_tools ? 'true' : 'false'" aria-label="Web search and fetch" @click="saveSetting({web_tools: !settings.web_tools})"></button></span></div>
-                <div class="setting-row"><div class="name">Image generation</div><div class="desc"><span class="mono">generate_image</span>, on Codex. It answers with links that work for 7 days, and the pictures are deleted after that</div><span class="switch-hit"><button class="switch" role="switch" :aria-checked="settings.image_tool ? 'true' : 'false'" aria-label="Image generation" @click="saveSetting({image_tool: !settings.image_tool})"></button></span></div>
+                <div class="setting-row"><div class="name">Image generation</div><div class="desc"><span class="mono">generate_image</span>, on Codex or a Google API key. It answers with links that work for 7 days, and the pictures are deleted after that</div><span class="switch-hit"><button class="switch" role="switch" :aria-checked="settings.image_tool ? 'true' : 'false'" aria-label="Image generation" @click="saveSetting({image_tool: !settings.image_tool})"></button></span></div>
                 <template x-if="settings.web_tools || settings.image_tool"><div class="setting-block">
                   <div class="subtle">Set <span class="mono">MAINSPRING_KEY</span> to a key from Keys, then add the server:</div>
                   <template x-for="s in mcpSetup()" :key="s.app"><div class="field"><div class="label" x-text="s.app"></div>
@@ -767,13 +767,15 @@
         </div>
       </div></template>
 
-      <!-- OpenCode secret -->
+      <!-- OpenCode or Google key -->
       <template x-if="dialog.kind === 'secret'"><form style="display:flex;flex-direction:column;gap:20px" @submit.prevent="submitSecret()">
-        <div class="dialog-head"><button type="button" class="btn-icon" @click="closeDialog(); addAccount()" aria-label="Back" x-html="icon('back')"></button><h2>Add OpenCode Console</h2></div>
-        <div class="subtle">Its models show up here as <span class="mono">opencode/&lt;id&gt;</span>, like <span class="mono">opencode/kimi-k3</span></div>
-        <div class="field"><label class="label" for="oc">Service account key</label><input id="oc" class="input mono" :class="dialog.error && 'invalid'" x-model="dialog.secret" placeholder="oc_sk_…" autocomplete="off" spellcheck="false">
+        <div class="dialog-head"><button type="button" class="btn-icon" @click="closeDialog(); addAccount()" aria-label="Back" x-html="icon('back')"></button><h2 x-text="dialogTitle()"></h2></div>
+        <div class="subtle" x-show="dialog.provider === 'google'">Makes images with Google's Nano Banana models. Google bills each picture to the key's project, which needs billing turned on</div>
+        <div class="subtle" x-show="dialog.provider === 'opencode'">Its models show up here as <span class="mono">opencode/&lt;id&gt;</span>, like <span class="mono">opencode/kimi-k3</span></div>
+        <div class="field"><label class="label" for="oc" x-text="dialog.provider === 'google' ? 'Gemini API key' : 'Service account key'"></label><input id="oc" class="input mono" :class="dialog.error && 'invalid'" x-model="dialog.secret" :placeholder="dialog.provider === 'google' ? '' : 'oc_sk_…'" autocomplete="off" spellcheck="false">
           <template x-if="dialog.error"><div class="field-error" x-text="dialog.error"></div></template>
-          <div class="help">Create one in OpenCode Console → Settings → Service accounts</div></div>
+          <div class="help" x-show="dialog.provider === 'google'">Create one at <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a></div>
+          <div class="help" x-show="dialog.provider === 'opencode'">Create one in OpenCode Console → Settings → Service accounts</div></div>
         <div class="dialog-foot"><button type="button" class="btn btn-secondary" @click="closeDialog()">Cancel</button><button class="btn btn-ink" :disabled="dialog.busy || !dialog.secret.trim()">Connect</button></div>
       </form></template>
 

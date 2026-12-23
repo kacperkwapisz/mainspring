@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,12 +16,13 @@ import (
 	fcrypto "github.com/kacperkwapisz/mainspring/internal/crypto"
 	"github.com/kacperkwapisz/mainspring/internal/domain"
 	"github.com/kacperkwapisz/mainspring/internal/httpx"
+	"github.com/kacperkwapisz/mainspring/internal/provider/google"
 	"github.com/kacperkwapisz/mainspring/internal/proxy"
 	"github.com/kacperkwapisz/mainspring/internal/store"
 )
 
-// generate_image makes and edits pictures on the pool's Codex accounts, the
-// same way /v1/images does, and answers with signed links instead of base64:
+// generate_image makes and edits pictures on the pool's Codex accounts and
+// Google API keys, the same way /v1/images does, and answers with signed links instead of base64:
 // a picture is megabytes an agent's context shouldn't carry. Pictures are
 // kept for ImageLife and their links stop working when it ends.
 
@@ -47,22 +49,43 @@ const maxToolInputBytes = 50 << 20
 
 func imageToolOn(hub *proxy.Hub) bool { return settingOn(hub, SettingImageTool, true) }
 
-// imageToolUsable reports whether key can make pictures at all: the pool has
-// a Codex account (as the pi extension only adds gpt-image-2 then), the model
-// isn't turned off and the key may use it.
-func imageToolUsable(hub *proxy.Hub, key domain.LocalKey) bool {
-	creds, err := hub.Vault.List(domain.ProviderCodex)
-	if err != nil || len(creds) == 0 || proxy.DisabledModels(hub)[imageModel] {
-		return false
+// imageToolModels lists the models key can make pictures with: the pool has an
+// account for them, they aren't turned off and the key may use them. The first
+// is the default. That's GPT Image 2 when there's a Codex account, because the
+// ChatGPT plan already pays for it and Google charges for each picture.
+func imageToolModels(hub *proxy.Hub, key domain.LocalKey) []string {
+	var out []string
+	creds, _ := hub.Vault.List(domain.ProviderCodex)
+	if len(creds) > 0 && !proxy.DisabledModels(hub)[imageModel] && hub.Keys.Allows(key, domain.ProviderCodex, imageModel) == nil {
+		out = append(out, imageModel)
 	}
-	return hub.Keys.Allows(key, domain.ProviderCodex, imageModel) == nil
+	first := len(out)
+	for _, m := range proxy.ProviderModels(hub, domain.ProviderGoogle) {
+		if hub.Keys.Allows(key, domain.ProviderGoogle, m.ID) != nil {
+			continue
+		}
+		if m.ID == google.DefaultModel {
+			out = slices.Insert(out, first, m.ID)
+		} else {
+			out = append(out, m.ID)
+		}
+	}
+	return out
 }
 
-func imageToolDef() map[string]any {
+// imageToolDef describes the tool for the models it can run.
+func imageToolDef(models []string) map[string]any {
+	runs := "Runs " + models[0] + " through Mainspring by default. "
+	if models[0] == imageModel {
+		runs = "Runs GPT Image 2 on your ChatGPT plan through Mainspring by default. "
+	}
+	if models[len(models)-1] != imageModel {
+		runs += "Google's models (gemini-…) are billed per picture to your Google API key. "
+	}
 	return map[string]any{
 		"name":  "generate_image",
 		"title": "Generate an image",
-		"description": "Generate a picture from a prompt, or edit pictures when you pass images. Runs GPT Image 2 on your ChatGPT plan through Mainspring. " +
+		"description": "Generate a picture from a prompt, or edit pictures when you pass images. " + runs +
 			"Answers with links that work for 7 days; download one to use the picture. To change a picture you made, pass its link in images.",
 		"inputSchema": map[string]any{
 			"type": "object", "required": []string{"prompt"},
@@ -72,8 +95,9 @@ func imageToolDef() map[string]any {
 					"type": "array", "maxItems": maxToolImages, "items": map[string]any{"type": "string"},
 					"description": "Pictures to edit or use as references: links this tool gave, public http(s) addresses, or data:image/…;base64 URLs. Leave it out to make a new picture",
 				},
+				"model":      map[string]any{"type": "string", "enum": models, "description": "Leave it out for " + models[0]},
 				"size":       map[string]any{"type": "string", "description": "Width x height, like 1024x1024, 1536x1024 or 1024x1536, or auto"},
-				"quality":    map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "auto"}},
+				"quality":    map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "auto"}, "description": "Only for gpt-image-2. Google's models have no quality setting; ask for a larger size instead"},
 				"background": map[string]any{"type": "string", "enum": []string{"transparent", "opaque", "auto"}},
 			},
 		},
@@ -100,7 +124,17 @@ func generateImage(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, hea
 	if prompt == "" {
 		return toolError("Give a prompt that says what to make")
 	}
-	body := map[string]any{"model": imageModel, "prompt": prompt}
+	model := str("model")
+	models := imageToolModels(hub, key)
+	switch {
+	case model != "" && len(models) > 0 && !slices.Contains(models, model):
+		return toolError("model must be one of " + strings.Join(models, ", "))
+	case model == "" && len(models) > 0:
+		model = models[0]
+	case model == "":
+		model = imageModel // can't run either; the error says what's missing
+	}
+	body := map[string]any{"model": model, "prompt": prompt}
 	for _, k := range []string{"size", "quality", "background"} {
 		if v := str(k); v != "" {
 			body[k] = v
@@ -134,7 +168,7 @@ func generateImage(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, hea
 	if res.Stream != nil {
 		for range res.Stream { // not asked for; drain it so the meter records it
 		}
-		return toolError("Couldn't make the picture: Codex answered with a stream")
+		return toolError("Couldn't make the picture: the provider answered with a stream")
 	}
 	if !res.OK {
 		msg := httpx.ExtractErrorMessage(res.Body)
@@ -149,7 +183,7 @@ func generateImage(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, hea
 		} `json:"data"`
 	}
 	if json.Unmarshal(res.Raw, &answer) != nil || len(answer.Data) == 0 {
-		return toolError("Couldn't make the picture: Codex answered without one")
+		return toolError("Couldn't make the picture: the provider answered without one")
 	}
 	expires := time.Now().Add(ImageLife)
 	var links []string
@@ -157,7 +191,7 @@ func generateImage(ctx context.Context, hub *proxy.Hub, key domain.LocalKey, hea
 	for _, d := range answer.Data {
 		raw, err := base64.StdEncoding.DecodeString(d.B64)
 		if err != nil {
-			return toolError("Couldn't read the picture Codex sent")
+			return toolError("Couldn't read the picture the provider sent")
 		}
 		name, err := hub.Images.Save(raw)
 		if err != nil {
