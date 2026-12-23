@@ -52,6 +52,7 @@ const (
 	apiMessages    = "anthropic-messages"
 	apiResponses   = "openai-responses"
 	apiCompletions = "openai-completions"
+	apiImages      = "openai-images" // /v1/images/generations and /edits
 )
 
 // modelWithAPI is a /v1/models row plus the endpoint that keeps the model's
@@ -84,6 +85,10 @@ func modelAPI(hub *proxy.Hub, m domain.ModelInfo) string {
 	case string(domain.ProviderCodex), string(domain.ProviderGrok):
 		if !strings.Contains(m.ID, "/") {
 			return apiResponses
+		}
+	case string(domain.ProviderGoogle):
+		if !strings.Contains(m.ID, "/") {
+			return apiImages
 		}
 	case string(domain.ProviderOpenCode):
 		// OpenCode serves all three wire formats, picked per model.

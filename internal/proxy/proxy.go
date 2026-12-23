@@ -17,6 +17,7 @@ import (
 	"github.com/kacperkwapisz/mainspring/internal/httpx"
 	"github.com/kacperkwapisz/mainspring/internal/provider"
 	"github.com/kacperkwapisz/mainspring/internal/provider/cursor"
+	"github.com/kacperkwapisz/mainspring/internal/provider/google"
 	"github.com/kacperkwapisz/mainspring/internal/provider/openai"
 	"github.com/kacperkwapisz/mainspring/internal/route"
 	"github.com/kacperkwapisz/mainspring/internal/store"
@@ -438,6 +439,9 @@ type hop struct {
 }
 
 func resolveProviderChain(hub *Hub, rawModel string) []hop {
+	if google.IsImageModel(rawModel) && googleConnected(hub) {
+		return []hop{{domain.ProviderGoogle, rawModel}}
+	}
 	if strings.HasPrefix(rawModel, "opencode/") {
 		if opencodeConnected(hub) {
 			return []hop{{domain.ProviderOpenCode, rawModel}}
@@ -517,6 +521,11 @@ func resolveProviderChain(hub *Hub, rawModel string) []hop {
 
 func opencodeConnected(hub *Hub) bool {
 	list, _ := hub.Vault.List(domain.ProviderOpenCode)
+	return len(list) > 0
+}
+
+func googleConnected(hub *Hub) bool {
+	list, _ := hub.Vault.List(domain.ProviderGoogle)
 	return len(list) > 0
 }
 
@@ -678,6 +687,8 @@ func recordEvent(hub *Hub, req Request, providerID domain.ProviderID, model, cre
 	case domain.ProviderOpenAI:
 		// Priced as the source's model list shows it (provider.CatalogIndex).
 		usd = hub.Prices.EstimateSource(meterModel, price)
+	case domain.ProviderGoogle:
+		usd = google.Cost(meterModel, u)
 	case domain.ProviderOpenCode:
 		usd = hub.Prices.Estimate(priceProvider, meterModel, price)
 		if usd == 0 {
@@ -718,6 +729,28 @@ func asMap(v any) map[string]any {
 		return map[string]any{}
 	}
 	return m
+}
+
+// ProviderModels lists what the provider's accounts offer, minus the models
+// that are turned off. It's empty without an account.
+func ProviderModels(hub *Hub, p domain.ProviderID) []domain.ModelInfo {
+	creds, _ := hub.Vault.List(p)
+	ex := hub.Executors[p]
+	if len(creds) == 0 || ex == nil {
+		return nil
+	}
+	models := accountModels(hub, ex, p)
+	if len(models) == 0 {
+		models = ex.Models()
+	}
+	off := DisabledModels(hub)
+	var out []domain.ModelInfo
+	for _, m := range models {
+		if !off[m.ID] {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // accountModels is the union of what the provider's accounts offer, in the

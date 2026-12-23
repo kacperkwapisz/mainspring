@@ -7,7 +7,7 @@ Mainspring is an MCP server at `/mcp` with three tools. Any app that supports re
 
 - **`web_search`**: searches the web and returns a short summary with its sources. Optional `allowed_domains` and `blocked_domains`.
 - **`web_fetch`**: reads one public web page. With a `prompt`, a model on your subscription answers from the page; without one, you get the page's text.
-- **`generate_image`**: makes a picture from a `prompt`, or edits the pictures you pass in `images`, on your ChatGPT plan. It answers with links. It's listed only when it can run: your pool has a Codex account, `gpt-image-2` isn't turned off under **Sources → Models**, and your key may use Codex. If you add a Codex account later, reconnect the MCP server in your app to see the tool.
+- **`generate_image`**: makes a picture from a `prompt`, or edits the pictures you pass in `images`, on your ChatGPT plan or a Google API key. It answers with links. It's listed only when it can run: your pool has a Codex account or a [Google API key](providers.md#google), with an image model that isn't turned off under **Sources → Models** and that your key may use. If you add one later, reconnect the MCP server in your app to see the tool.
 
 ## Which account runs a call
 
@@ -19,11 +19,12 @@ Claude searches the way Claude Code does, in its own small request with the `web
 
 ## Images
 
-`generate_image` runs on your Codex accounts the same way [`/v1/images/generations`](api.md#post-v1imagesgenerations) does, with GPT Image 2. Image quota is separate from chat, so an account that's out of image quota passes the call to your next Codex account.
+`generate_image` runs on your Codex accounts the same way [`/v1/images/generations`](api.md#post-v1imagesgenerations) does, with GPT Image 2 unless you name another `model`. Image quota is separate from chat, so an account that's out of image quota passes the call to your next Codex account.
 
 - `prompt` (required): what to make, or how to change the pictures in `images`.
+- `model`: `gpt-image-2`, or one of [Google's image models](api.md#googles-image-models) when your pool has a Google API key. Left out, it's GPT Image 2 on your ChatGPT plan, and `gemini-nano-banana-3` only when there's no Codex account to use. Google bills its pictures to your key, so a call never moves from ChatGPT to Google by itself.
 - `images`: pictures to edit or use as references. Each is a link `generate_image` gave, a public `http(s)` address, or a `data:image/…;base64,…` URL. Send up to 16, and up to 50 MB in all. With any, the call is an edit.
-- `size` (like `1024x1024`, `1536x1024`, `1024x1536` or `auto`), `quality` (`low`, `medium`, `high`, `auto`) and `background` (`transparent`, `opaque`, `auto`) are passed on. ChatGPT may not honour them.
+- `size` (like `1024x1024`, `1536x1024`, `1024x1536` or `auto`), `quality` (`low`, `medium`, `high`, `auto`) and `background` (`transparent`, `opaque`, `auto`) are passed on. ChatGPT may not honour them. Google's models have no `quality` and refuse it.
 
 Mainspring downloads public addresses itself and refuses the same private ranges as `web_fetch`. Your app's local files don't reach Mainspring, so send those as `data:` URLs.
 

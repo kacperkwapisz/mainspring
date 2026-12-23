@@ -77,7 +77,7 @@ Codex's compaction endpoint, passed through to your Codex accounts.
 
 ## POST /v1/images/generations
 
-The OpenAI Images API, on the ChatGPT plans of your Codex accounts. Codex's own image tool uses the same plan, so pictures cost no API credits. Each call goes to the Codex account your session uses (send the same session header as on chat requests), else to the one the router picks.
+The OpenAI Images API, on the ChatGPT plans of your Codex accounts, or on a Google API key for [Google's models](#googles-image-models). Codex's own image tool uses the same plan, so its pictures cost no API credits. Each call goes to the Codex account your session uses (send the same session header as on chat requests), else to the one the router picks.
 
 The body goes to ChatGPT as you sent it, and it answers in OpenAI's format with each picture as `b64_json`. If it answers `stream: true` with a stream, Mainspring passes the events on as they come.
 
@@ -99,9 +99,29 @@ Image generation has its own quota on a ChatGPT plan, separate from chat:
 
 Calls show on the Meter, with tokens when ChatGPT reports them.
 
+### Google's image models
+
+With a [Google API key](providers.md#google), a `model` that's one of Google's image models, such as `gemini-nano-banana-3`, runs on that key. [`/v1/models`](#get-v1models) lists the ones your key can use. Google bills each picture to the key.
+
+```sh
+curl https://mainspring.your-tailnet.ts.net/v1/images/generations \
+  -H "Authorization: Bearer $MAINSPRING_KEY" \
+  -H "content-type: application/json" \
+  -d '{"model":"gemini-nano-banana-3","prompt":"A red fox in the snow, watercolor","size":"2048x2048"}'
+```
+
+Mainspring translates the request to Google's API and the answer back to OpenAI's format. What Google has no counterpart for gets a `400` that names the field, before anything is billed:
+
+- `size` becomes one of Google's shapes (`1:1`, `3:2`, `2:3`, `4:3`, `3:4`, `5:4`, `4:5`, `16:9`, `9:16`, `21:9`, `4:1`, `1:4`, `8:1`, `1:8`) and sizes (512, 1K, 2K, 4K, 8K), so the picture is close to the size you asked for, not exactly it: `1536x1024` gives about 1248x832. The answer's `size` says what you got. Not every model makes every size; Nano Banana 2 Lite only makes 1K, and only Nano Banana 3 makes 8K.
+- `background` and `output_format` (`png` or `jpeg`) are passed on. Only Nano Banana 3 makes transparent pictures.
+- `quality`, `mask`, `stream` and `n` above 1 aren't supported.
+- Mainspring asks Google not to store the request (`store: false`).
+
+When Google refuses a key or answers `429`, the call moves to your next Google key.
+
 ## POST /v1/images/edits
 
-Edits pictures or uses them as references. Same rules as `/v1/images/generations`. Send JSON with the pictures in `images` as `{"image_url": "data:image/png;base64,…"}` (or `{"file_id": …}`), or the multipart form OpenAI's SDKs send: Mainspring turns each `image` or `image[]` file, and a `mask` file, into a `data:` URL.
+Edits pictures or uses them as references. Same rules as `/v1/images/generations`, [Google's models](#googles-image-models) included. Send JSON with the pictures in `images` as `{"image_url": "data:image/png;base64,…"}` (or `{"file_id": …}`), or the multipart form OpenAI's SDKs send: Mainspring turns each `image` or `image[]` file, and a `mask` file, into a `data:` URL.
 
 ## GET /v1/models
 
@@ -126,8 +146,8 @@ Every model your accounts can serve, minus the ones you turned off, in OpenAI's 
 }
 ```
 
-- `api` is the endpoint that keeps the model's own features, such as prompt caching and reasoning: `anthropic-messages` (`/v1/messages`), `openai-responses` (`/v1/responses`) or `openai-completions` (`/v1/chat/completions`). The other endpoints work too, translated.
-- `cost` is the API list price in USD per million tokens, left out when Mainspring doesn't know it. `cost.tiers` lists higher rates that apply once a request's input passes `input_tokens_above` tokens. See [Prices](models.md#prices).
+- `api` is the endpoint that keeps the model's own features, such as prompt caching and reasoning: `anthropic-messages` (`/v1/messages`), `openai-responses` (`/v1/responses`) or `openai-completions` (`/v1/chat/completions`). The other endpoints work too, translated. Image models have `openai-images` and work only at `/v1/images/*`; their `output_modalities` is `["image"]`.
+- `cost` is the API list price in USD per million tokens, left out when Mainspring doesn't know it. `cost.tiers` lists higher rates that apply once a request's input passes `input_tokens_above` tokens. `cost.output_image` is the rate for a picture's output tokens. See [Prices](models.md#prices).
 
 Needs a key.
 

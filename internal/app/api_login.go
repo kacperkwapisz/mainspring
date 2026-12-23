@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -10,6 +13,7 @@ import (
 	"github.com/kacperkwapisz/mainspring/internal/domain"
 	"github.com/kacperkwapisz/mainspring/internal/httpx"
 	"github.com/kacperkwapisz/mainspring/internal/oauth"
+	"github.com/kacperkwapisz/mainspring/internal/provider/google"
 	"github.com/kacperkwapisz/mainspring/internal/provider/openai"
 	"github.com/kacperkwapisz/mainspring/internal/provider/opencode"
 	"github.com/kacperkwapisz/mainspring/internal/proxy"
@@ -47,6 +51,24 @@ func saveLogin(hub *proxy.Hub, result oauth.LoginResult) (domain.Credential, boo
 	}(cred)
 	hub.Activity.Add(store.ActivityAdded, string(cred.Provider), cred.ID, map[string]any{"account": cred.Label, "updated": existed})
 	return cred, existed, nil
+}
+
+// googleLogin names a Google API key. A key says nothing about whose it is, so
+// keys are numbered, and a fingerprint tells when one is added twice.
+func googleLogin(hub *proxy.Hub, key string) oauth.LoginResult {
+	existing, _ := hub.Vault.List(domain.ProviderGoogle)
+	taken := map[string]bool{}
+	for _, c := range existing {
+		taken[c.Label] = true
+	}
+	label := "Gemini key"
+	for n := 2; taken[label]; n++ {
+		label = "Gemini key " + strconv.Itoa(n)
+	}
+	sum := sha256.Sum256([]byte(key))
+	return oauth.LoginResult{Provider: domain.ProviderGoogle, Label: label, Tokens: domain.CredentialTokens{
+		AccessToken: key, AccountID: hex.EncodeToString(sum[:8]), Extra: map[string]any{"kind": "api_key"},
+	}}
 }
 
 func loginJSON(cred domain.Credential, existed bool) map[string]any {
@@ -216,6 +238,17 @@ func registerLoginAPI(mux *httpx.Mux, hub *proxy.Hub, gate Gate, logins map[doma
 				Provider: domain.ProviderOpenCode, Label: label,
 				Tokens: domain.CredentialTokens{AccessToken: secret, Extra: opencode.CredentialExtra()},
 			})
+			if err != nil {
+				apiError(w, 500, "save_failed", err.Error())
+				return
+			}
+			httpx.JSON(w, 200, loginJSON(cred, existed))
+		case domain.ProviderGoogle:
+			if err := google.ValidateKey(r.Context(), secret); err != nil {
+				apiError(w, 400, "key_rejected", "Couldn't use that key: "+err.Error())
+				return
+			}
+			cred, existed, err := saveLogin(hub, googleLogin(hub, secret))
 			if err != nil {
 				apiError(w, 500, "save_failed", err.Error())
 				return

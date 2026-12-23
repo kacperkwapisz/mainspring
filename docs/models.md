@@ -8,6 +8,7 @@ summary: Where the model list comes from, which IDs to use, and how to turn a mo
 ## Where the list comes from
 
 - **Claude and Codex**: each signed-in account's own model list, from the provider, so you see exactly what your subscriptions offer, with each model's real context size and effort levels. Lists are kept for an hour and refreshed in the background.
+- **Google**: the image models your API key can use, from Google, kept for an hour too. They make pictures, so call them at [`/v1/images`](api.md#googles-image-models); chat requests for them get a `400`.
 - **Cursor, Grok and the rest**: the provider's catalogue. Prices for the meter come from [models.dev](https://models.dev), refreshed daily.
 
 New models appear on their own, without a Mainspring update.
@@ -24,6 +25,8 @@ The meter and the `cost` in `/v1/models` are API list prices per million tokens.
 Models you add from an OpenAI-compatible source get a price and size limits from models.dev when their ID (or the part after the last `/`) is one it lists, and the meter charges that price. Other models have no price.
 
 Cursor IDs that the vendors spell differently, such as `claude-4.5-sonnet` or `gemini-3.1-pro`, take the vendor's price and limits for that model.
+
+Google charges more for a picture's tokens than for text, which models.dev doesn't list, so prices for Google's image models come with Mainspring. A model newer than your Mainspring has no price until you update.
 
 ## IDs
 

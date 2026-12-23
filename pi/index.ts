@@ -4,8 +4,9 @@
 //   subscriptions offer. Each model uses the API Mainspring names for it (Claude
 //   on Messages, GPT and Grok on Responses), so caching and sessions behave as
 //   they do directly.
-// - Adds gpt-image-2 as an image model when the pool has a Codex account, so
-//   codemode can generate pictures on your ChatGPT plan.
+// - Adds gpt-image-2 as an image model when the pool has a Codex account, and
+//   Google's image models when it has a Google API key, so codemode can generate
+//   pictures.
 // - Registers web_search and web_fetch, which run on the subscription account
 //   your session already uses.
 // - Tells you when Mainspring moves the session to another account.
@@ -25,13 +26,13 @@ import {
 	type ServedModel,
 } from "./client.ts";
 import { modelConfig } from "./models.ts";
-import { IMAGES_API, imageModels, imagesProvider } from "./images.ts";
+import { IMAGES_API, imageModels, imagesProvider, isImageModel } from "./images.ts";
 import { PoolView } from "./pool-view.ts";
 
 const PROVIDER = "mainspring";
 
-// Chat models, plus image models when the pool has a ChatGPT plan.
-const allModels = (config: Config, served: ServedModel[]) => [...served.map((m) => modelConfig(config, m)), ...imageModels(config, served)];
+// Chat models, plus the image models the pool can run.
+const allModels = (config: Config, served: ServedModel[]) => [...served.filter((m) => !isImageModel(m)).map((m) => modelConfig(config, m)), ...imageModels(config, served)];
 
 function registerProvider(pi: ExtensionAPI, config: Config, models: ServedModel[]) {
 	pi.registerProvider(PROVIDER, {

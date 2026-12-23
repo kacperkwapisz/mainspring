@@ -11,6 +11,7 @@ type Usage struct {
 	CacheWrite   int64 // all cache writes, CacheWrite1h included
 	CacheWrite1h int64 // the part of CacheWrite kept for Claude's one-hour TTL
 	Reasoning    int64
+	ImageOutput  int64 // the part of Output that is pictures
 	WebSearches  int64 // Claude's server-side web searches, billed per search
 	Routed       string
 }
@@ -29,7 +30,9 @@ func ParseUsage(raw any) (u Usage, ok bool) {
 		return Usage{}, false
 	}
 	u.Output = intOf(m["completion_tokens"], m["output_tokens"])
-	u.Reasoning = intOf(AsMap(firstNonNil(m["completion_tokens_details"], m["output_tokens_details"]))["reasoning_tokens"])
+	outputDetails := AsMap(firstNonNil(m["completion_tokens_details"], m["output_tokens_details"]))
+	u.Reasoning = intOf(outputDetails["reasoning_tokens"])
+	u.ImageOutput = intOf(outputDetails["image_tokens"])
 	u.Routed = AsStr(m["routed_model"])
 	details := AsMap(firstNonNil(m["prompt_tokens_details"], m["input_tokens_details"]))
 	_, chat := AsNum(m["prompt_tokens"])

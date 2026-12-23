@@ -96,6 +96,7 @@
     "cursor": "<path d=\"M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z\"></path>",
     "tailscale": "<path d=\"M24 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-9 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm0-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm6-6a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 24a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zm18 .5a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0-.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm9-9a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-3 2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 3a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM3 5.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z\"/>",
     "opencode": "<path d=\"M16 6H8v12h8V6zm4 16H4V2h16v20z\"></path>",
+    "google": "<path d=\"M23 12.245c0-.905-.075-1.565-.236-2.25h-10.54v4.083h6.186c-.124 1.014-.797 2.542-2.294 3.569l-.021.136 3.332 2.53.23.022C21.779 18.417 23 15.593 23 12.245z\"></path><path d=\"M12.225 23c3.03 0 5.574-.978 7.433-2.665l-3.542-2.688c-.948.648-2.22 1.1-3.891 1.1a6.745 6.745 0 01-6.386-4.572l-.132.011-3.465 2.628-.045.124C4.043 20.531 7.835 23 12.225 23z\"></path><path d=\"M5.84 14.175A6.65 6.65 0 015.463 12c0-.758.138-1.491.361-2.175l-.006-.147-3.508-2.67-.115.054A10.831 10.831 0 001 12c0 1.772.436 3.447 1.197 4.938l3.642-2.763z\"></path><path d=\"M12.225 5.253c2.108 0 3.529.892 4.34 1.638l3.167-3.031C17.787 2.088 15.255 1 12.225 1 7.834 1 4.043 3.469 2.197 7.062l3.63 2.763a6.77 6.77 0 016.398-4.572z\"></path>",
   };
   // 16px with a 1.2px stroke: 1.8 on Lucide's 24-unit grid.
   const icon = (name, color = "currentColor", size = 16) => {
@@ -221,6 +222,7 @@
     grok: { name: "Grok", how: "Enter a code at x.ai", icon: "grok" },
     cursor: { name: "Cursor", how: "Sign in with Cursor, or paste an API key", icon: "cursor" },
     opencode: { name: "OpenCode Console", how: "Paste a service account key", icon: "opencode" },
+    google: { name: "Google", how: "Paste a Gemini API key, to make images with Nano Banana", icon: "google" },
     openai: { name: "OpenAI-compatible", how: "Any /v1 API: OpenRouter, Groq, a local llama.cpp", icon: "openai" },
   };
 
@@ -2211,7 +2213,7 @@ ${labels}${empty}
       addAccount() { this.openDialog("choose"); },
       async startLogin(provider) {
         if (provider === "openai") return this.openDialog("openai", { name: "", base_url: "", key: "" });
-        if (provider === "opencode") return this.openDialog("secret", { provider, secret: "" });
+        if (provider === "opencode" || provider === "google") return this.openDialog("secret", { provider, secret: "" });
         const d = { provider, mode: "browser", start: null, callback: "", secret: "", done: false };
         this.openDialog("login", d);
         if (provider === "cursor") return; // choose a mode first
@@ -2534,7 +2536,7 @@ ${labels}${empty}
       modelSources() { return this.models ? [...new Set(this.models.models.map((m) => m.served_by).filter(Boolean))] : []; },
       dialogTitle() {
         const d = this.dialog; if (!d) return "";
-        if (d.kind === "login" || d.kind === "secret") return "Add " + (PROVIDERS[d.provider]?.name || d.provider) + (d.provider === "opencode" ? "" : " account");
+        if (d.kind === "login" || d.kind === "secret") return "Add " + (PROVIDERS[d.provider]?.name || d.provider) + (d.kind === "secret" ? "" : " account");
         return "";
       },
     }));

@@ -275,6 +275,8 @@ func providerName(p domain.ProviderID) string {
 		return "OpenCode Console"
 	case domain.ProviderOpenAI:
 		return "OpenAI-compatible"
+	case domain.ProviderGoogle:
+		return "Google"
 	}
 	return string(p)
 }
@@ -296,7 +298,7 @@ func buildPool(hub *proxy.Hub, loc *time.Location) map[string]any {
 		groups = append(groups, g)
 	}
 	others := []apiAccount{}
-	for _, p := range []domain.ProviderID{domain.ProviderCursor, domain.ProviderGrok, domain.ProviderOpenCode, domain.ProviderOpenAI} {
+	for _, p := range []domain.ProviderID{domain.ProviderCursor, domain.ProviderGrok, domain.ProviderOpenCode, domain.ProviderGoogle, domain.ProviderOpenAI} {
 		for _, c := range byProvider[p] {
 			others = append(others, v.account(hub, c, 0))
 		}
@@ -626,7 +628,7 @@ func accountDetail(hub *proxy.Hub, c domain.Credential, loc *time.Location) map[
 	}
 	method := "OAuth"
 	switch c.Provider {
-	case domain.ProviderOpenAI, domain.ProviderOpenCode:
+	case domain.ProviderOpenAI, domain.ProviderOpenCode, domain.ProviderGoogle:
 		method = "API key"
 	case domain.ProviderCursor:
 		if k, _ := c.Tokens.Extra["kind"].(string); k == "api_key" {

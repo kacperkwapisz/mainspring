@@ -14,6 +14,7 @@ The model ID picks the provider:
 | `grok-…` | Grok (and Cursor's Grok, when Grok fallback is on) |
 | `composer-…`, `gemini-…`, `kimi-…`, `…-fast`, `cursor/…` | Cursor |
 | `opencode/…` | OpenCode Console |
+| `gemini-nano-banana-…`, `gemini-…-image` | Google, for [images](api.md#googles-image-models), when you have a Google API key |
 | `<source>/…` | That OpenAI-compatible source |
 
 With **Prefix models with cursor/** on (**Settings → Cursor**), Cursor answers only to `cursor/…` IDs and stops backing up Claude and Codex. A model you [turn off](models.md) is refused, fallback included.

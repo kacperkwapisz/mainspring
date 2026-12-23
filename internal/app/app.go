@@ -21,6 +21,7 @@ import (
 	claudeexec "github.com/kacperkwapisz/mainspring/internal/provider/claude"
 	codexexec "github.com/kacperkwapisz/mainspring/internal/provider/codex"
 	cursorexec "github.com/kacperkwapisz/mainspring/internal/provider/cursor"
+	googleexec "github.com/kacperkwapisz/mainspring/internal/provider/google"
 	grokexec "github.com/kacperkwapisz/mainspring/internal/provider/grok"
 	openaiexec "github.com/kacperkwapisz/mainspring/internal/provider/openai"
 	opencodeexec "github.com/kacperkwapisz/mainspring/internal/provider/opencode"
@@ -91,6 +92,7 @@ func Create(source map[string]string) (*Booted, error) {
 			domain.ProviderCursor:   &cursorexec.Executor{},
 			domain.ProviderOpenAI:   openaiexec.NewExecutor(),
 			domain.ProviderOpenCode: opencodeexec.NewExecutor(),
+			domain.ProviderGoogle:   googleexec.NewExecutor(),
 		},
 	}
 	httpx.SetLogLevel(string(e.LogLevel))
