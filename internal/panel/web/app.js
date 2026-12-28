@@ -220,14 +220,17 @@
     codex: { name: "Codex", how: "Sign in with ChatGPT in the browser", icon: "codex" },
     grok: { name: "Grok", how: "Enter a code at x.ai", icon: "grok" },
     cursor: { name: "Cursor", how: "Sign in with Cursor, or paste an API key", icon: "cursor" },
-    opencode: { name: "OpenCode Console", how: "Paste a service account key", icon: "opencode" },
+    "opencode-go": { name: "OpenCode Go", how: "Paste the API key your Go plan covers", icon: "opencode",
+      key: { label: "API key", help: "Create one in OpenCode Console: account menu → API keys. Go Teams needs a personal key" } },
+    opencode: { name: "OpenCode Console", how: "Paste a service account key", icon: "opencode",
+      key: { label: "Service account key", help: "Create one in OpenCode Console → Settings → Service accounts" } },
     openai: { name: "OpenAI-compatible", how: "Any /v1 API: OpenRouter, Groq, a local llama.cpp", icon: "openai" },
   };
 
-  // "7 days" → "7-day", "5 hours" → "5-hour"; other labels stay as they are.
+  // "7 days" → "7-day", "5 hours" → "5-hour", "Monthly" → "monthly"; other labels stay as they are.
   function noun(label) {
     const m = /^(\d+) (day|hour|minute)s?(.*)$/.exec(label || "");
-    return m ? `${m[1]}-${m[2]}${m[3]}` : (label || "");
+    return m ? `${m[1]}-${m[2]}${m[3]}` : label === "Monthly" ? "monthly" : (label || "");
   }
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
   // ["5-hour", "7-day"] → "5-hour and 7-day"
@@ -2211,7 +2214,7 @@ ${labels}${empty}
       addAccount() { this.openDialog("choose"); },
       async startLogin(provider) {
         if (provider === "openai") return this.openDialog("openai", { name: "", base_url: "", key: "" });
-        if (provider === "opencode") return this.openDialog("secret", { provider, secret: "" });
+        if (PROVIDERS[provider]?.key) return this.openDialog("secret", { provider, secret: "" });
         const d = { provider, mode: "browser", start: null, callback: "", secret: "", done: false };
         this.openDialog("login", d);
         if (provider === "cursor") return; // choose a mode first

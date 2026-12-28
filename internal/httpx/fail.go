@@ -277,6 +277,8 @@ func displayProvider(id string) string {
 		return "Grok"
 	case "cursor":
 		return "Cursor"
+	case "opencode-go":
+		return "OpenCode Go"
 	default:
 		return strings.TrimSpace(id)
 	}

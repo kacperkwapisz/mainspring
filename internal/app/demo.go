@@ -91,6 +91,12 @@ func SeedDemo(b *Booted) error {
 	cursor := add(domain.ProviderCursor, "alex@example.com", "Pro", nil)
 	grok := add(domain.ProviderGrok, "alex@example.com", "SuperGrok", nil)
 	oc := add(domain.ProviderOpenCode, "Service key", "", nil)
+	ocGo := add(domain.ProviderOpenCodeGo, "OpenCode Go", "", nil)
+	r.ObserveWindows(ocGo.ID, "usage", []route.Window{
+		{ID: "opencode-go-usage-five-hour", Label: "5 hours", UsedPercent: used(26), ResetsAt: ms(3*h + 25*time.Minute), PeriodMS: 5 * 3600_000},
+		{ID: "opencode-go-usage-weekly", Label: "7 days", UsedPercent: used(41), ResetsAt: ms(61 * h), PeriodMS: 7 * 24 * 3600_000},
+		{ID: "opencode-go-usage-monthly", Label: "Monthly", UsedPercent: used(33), ResetsAt: ms(17 * 24 * h), PeriodMS: 30 * 24 * 3600_000},
+	})
 	add(domain.ProviderOpenAI, "openrouter", "", map[string]any{"base_url": "http://127.0.0.1:9/v1", "slug": "openrouter", "kind": "openai"})
 
 	// Keys.
@@ -162,7 +168,7 @@ func SeedDemo(b *Booted) error {
 		{domain.ProviderClaude, work.ID, "claude-sonnet-5", 14}, {domain.ProviderClaude, kk.ID, "claude-haiku-5", 8},
 		{domain.ProviderCodex, ck.ID, "gpt-5.5-codex", 16}, {domain.ProviderCodex, cd.ID, "gpt-5.5", 4},
 		{domain.ProviderCursor, cursor.ID, "composer-2.5", 2}, {domain.ProviderGrok, grok.ID, "grok-4.6", 1},
-		{domain.ProviderOpenCode, oc.ID, "opencode/kimi-k3", 1},
+		{domain.ProviderOpenCode, oc.ID, "opencode/kimi-k3", 1}, {domain.ProviderOpenCodeGo, ocGo.ID, "opencode-go/kimi-k3.1-pro", 3},
 	}
 	total := 0
 	for _, m := range mixes {
@@ -210,7 +216,7 @@ func SeedDemo(b *Booted) error {
 			prompt := int64(2000 + rng.Intn(8000))
 			cache := int64(30000 + rng.Intn(90000))
 			out := int64(500 + rng.Intn(4000))
-			pp := map[domain.ProviderID]string{domain.ProviderClaude: "anthropic", domain.ProviderCodex: "openai", domain.ProviderGrok: "xai", domain.ProviderCursor: "cursor", domain.ProviderOpenCode: "opencode"}[m.p]
+			pp := map[domain.ProviderID]string{domain.ProviderClaude: "anthropic", domain.ProviderCodex: "openai", domain.ProviderGrok: "xai", domain.ProviderCursor: "cursor", domain.ProviderOpenCode: "opencode", domain.ProviderOpenCodeGo: "opencode-go"}[m.p]
 			if m.p != domain.ProviderClaude {
 				prompt += cache
 			}

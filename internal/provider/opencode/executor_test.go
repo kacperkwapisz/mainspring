@@ -71,7 +71,7 @@ func TestExecuteRoutesByFamily(t *testing.T) {
 
 	res, err := ex.Execute(context.Background(), cred, map[string]any{
 		"model": "opencode/kimi-k2.6", "messages": []any{},
-	}, provider.ExecuteOptions{InboundHeaders: map[string]string{"x-opencode-session": "sess-1"}})
+	}, provider.ExecuteOptions{InboundHeaders: map[string]string{"X-Opencode-Session": "sess-1"}})
 	if err != nil || !res.OK {
 		t.Fatalf("chat: %+v err=%v", res, err)
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,7 +31,7 @@ const (
 )
 
 // pooled providers have quota windows and live in the Pool groups.
-var pooled = []domain.ProviderID{domain.ProviderClaude, domain.ProviderCodex}
+var pooled = []domain.ProviderID{domain.ProviderClaude, domain.ProviderCodex, domain.ProviderOpenCodeGo}
 
 type apiWindow struct {
 	ID       string   `json:"id"`
@@ -226,6 +227,8 @@ func (v poolView) account(hub *proxy.Hub, c domain.Credential, order int) apiAcc
 		a.Detail = openai.SourceHost(c)
 	case domain.ProviderOpenCode:
 		a.Detail = "Service key"
+	case domain.ProviderOpenCodeGo:
+		a.Detail = "API key"
 	case domain.ProviderCursor:
 		if k, _ := c.Tokens.Extra["kind"].(string); k == "api_key" {
 			a.Detail = "API key"
@@ -273,6 +276,8 @@ func providerName(p domain.ProviderID) string {
 		return "Cursor"
 	case domain.ProviderOpenCode:
 		return "OpenCode Console"
+	case domain.ProviderOpenCodeGo:
+		return "OpenCode Go"
 	case domain.ProviderOpenAI:
 		return "OpenAI-compatible"
 	}
@@ -607,7 +612,7 @@ func jsonBool(body any, key string) bool {
 func accountDetail(hub *proxy.Hub, c domain.Credential, loc *time.Location) map[string]any {
 	v := newPoolView(hub, loc)
 	rank := 0
-	if p := c.Provider; p == domain.ProviderClaude || p == domain.ProviderCodex {
+	if p := c.Provider; slices.Contains(pooled, p) {
 		list, _ := hub.Vault.List(p)
 		order, _ := hub.Router.Order(p, list, "")
 		for i, o := range order {
@@ -626,7 +631,7 @@ func accountDetail(hub *proxy.Hub, c domain.Credential, loc *time.Location) map[
 	}
 	method := "OAuth"
 	switch c.Provider {
-	case domain.ProviderOpenAI, domain.ProviderOpenCode:
+	case domain.ProviderOpenAI, domain.ProviderOpenCode, domain.ProviderOpenCodeGo:
 		method = "API key"
 	case domain.ProviderCursor:
 		if k, _ := c.Tokens.Extra["kind"].(string); k == "api_key" {

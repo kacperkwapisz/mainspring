@@ -85,9 +85,9 @@ func modelAPI(hub *proxy.Hub, m domain.ModelInfo) string {
 		if !strings.Contains(m.ID, "/") {
 			return apiResponses
 		}
-	case string(domain.ProviderOpenCode):
+	case string(domain.ProviderOpenCode), string(domain.ProviderOpenCodeGo):
 		// OpenCode serves all three wire formats, picked per model.
-		if ex := hub.Executors[domain.ProviderOpenCode]; ex != nil && strings.HasPrefix(m.ID, "opencode/") {
+		if ex := hub.Executors[domain.ProviderID(m.OwnedBy)]; ex != nil && strings.HasPrefix(m.ID, m.OwnedBy+"/") {
 			switch provider.FormatFor(ex, m.ID) {
 			case domain.FormatClaude:
 				return apiMessages

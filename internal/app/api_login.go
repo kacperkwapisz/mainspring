@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -47,6 +48,21 @@ func saveLogin(hub *proxy.Hub, result oauth.LoginResult) (domain.Credential, boo
 	}(cred)
 	hub.Activity.Add(store.ActivityAdded, string(cred.Provider), cred.ID, map[string]any{"account": cred.Label, "updated": existed})
 	return cred, existed, nil
+}
+
+// goLabel names a new OpenCode Go account. A key doesn't say whose it is, so
+// accounts after the first are numbered.
+func goLabel(hub *proxy.Hub) string {
+	list, _ := hub.Vault.List(domain.ProviderOpenCodeGo)
+	taken := map[string]bool{}
+	for _, c := range list {
+		taken[c.Label] = true
+	}
+	label := "OpenCode Go"
+	for n := 2; taken[label]; n++ {
+		label = fmt.Sprintf("OpenCode Go %d", n)
+	}
+	return label
 }
 
 func loginJSON(cred domain.Credential, existed bool) map[string]any {
@@ -216,6 +232,17 @@ func registerLoginAPI(mux *httpx.Mux, hub *proxy.Hub, gate Gate, logins map[doma
 				Provider: domain.ProviderOpenCode, Label: label,
 				Tokens: domain.CredentialTokens{AccessToken: secret, Extra: opencode.CredentialExtra()},
 			})
+			if err != nil {
+				apiError(w, 500, "save_failed", err.Error())
+				return
+			}
+			httpx.JSON(w, 200, loginJSON(cred, existed))
+		case domain.ProviderOpenCodeGo:
+			if err := opencode.ValidateGoKey(r.Context(), secret); err != nil {
+				apiError(w, 400, "key_rejected", "Couldn't add it: "+err.Error())
+				return
+			}
+			cred, existed, err := saveLogin(hub, oauth.LoginResult{Provider: p, Label: goLabel(hub), Tokens: opencode.GoTokens(secret)})
 			if err != nil {
 				apiError(w, 500, "save_failed", err.Error())
 				return

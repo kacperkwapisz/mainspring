@@ -110,13 +110,15 @@ func observeModel(hub *Hub, cred domain.Credential, model string, result provide
 			lim = route.ClaudeLimit(result.Header, now)
 		case domain.ProviderCodex:
 			lim = route.CodexLimit(result.Header, result.Raw, now)
+		case domain.ProviderOpenCodeGo:
+			lim = route.OpenCodeGoLimit(result.Header, result.Raw, now)
 		default:
 			lim = route.Limit{Until: route.RetryAfter(result.Header, now)}
 		}
 		before := r.Get(cred.ID)
 		if lim.Scoped && model != "" {
 			until := r.ModelLimited(cred.ID, model, lim)
-			if hub.Activity != nil && before.ModelCoolUntil(model, now) == 0 {
+			if lim.Account && hub.Activity != nil && before.ModelCoolUntil(model, now) == 0 {
 				hub.Activity.Add(store.ActivityLimit, string(cred.Provider), cred.ID, map[string]any{
 					"account": cred.Label, "window": lim.Label, "until": until, "model": model,
 					"sessions": r.SessionsOn(cred.ID),
@@ -132,6 +134,9 @@ func observeModel(hub *Hub, cred domain.Credential, model string, result provide
 			})
 		}
 	case 401, 403:
+		if cred.Provider == domain.ProviderOpenCodeGo && result.Status == 403 && !result.Retryable {
+			return // the workspace doesn't allow this model; the account serves others
+		}
 		r.AuthRejected(cred.ID)
 	}
 }
@@ -290,6 +295,8 @@ func providerName(p domain.ProviderID) string {
 		return "Cursor"
 	case domain.ProviderOpenCode:
 		return "OpenCode Console"
+	case domain.ProviderOpenCodeGo:
+		return "OpenCode Go"
 	case domain.ProviderOpenAI:
 		return "OpenAI-compatible"
 	}

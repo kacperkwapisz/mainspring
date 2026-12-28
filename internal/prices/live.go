@@ -13,8 +13,8 @@ import (
 
 // catalogProviders are the models.dev providers Mainspring reads. Claude, Codex
 // and Grok serve anthropic, openai and xai; Cursor prices its Gemini and GLM
-// models from google and zai.
-var catalogProviders = []string{"anthropic", "openai", "xai", "google", "zai"}
+// models from google and zai. OpenCode Go has prices of its own.
+var catalogProviders = []string{"anthropic", "openai", "xai", "google", "zai", "opencode-go"}
 
 var live atomic.Pointer[[]byte]
 

@@ -62,7 +62,7 @@ func SessionKey(headers map[string]string, body map[string]any, localKeyID strin
 			}
 		}
 	}
-	for _, name := range []string{"X-Session-ID", "X-Session-Affinity"} {
+	for _, name := range []string{"X-Session-ID", "X-Session-Affinity", "x-opencode-session"} {
 		if v := h(name); v != "" {
 			return "sid:" + v
 		}
@@ -83,6 +83,49 @@ func SessionKey(headers map[string]string, body map[string]any, localKeyID strin
 	}
 	if localKeyID != "" {
 		return "key:" + localKeyID
+	}
+	return ""
+}
+
+// ConversationID names the conversation behind a SessionKey for a provider that
+// refuses requests without one. It is the client's own session id. When the
+// client sent none, it is a hash of the LocalKey and the opening user message,
+// which stay the same for every turn of a conversation.
+func ConversationID(sessionKey string, body map[string]any) string {
+	kind, id, _ := strings.Cut(sessionKey, ":")
+	if kind != "key" && id != "" {
+		return id
+	}
+	sum := sha256.Sum256([]byte(sessionKey + "\x00" + openingText(body)))
+	return "ses_" + hex.EncodeToString(sum[:16])
+}
+
+// openingText is the text of the first user message in a chat, Messages or
+// Responses body. Only text counts: clients move cache markers between turns.
+func openingText(body map[string]any) string {
+	if s, ok := body["input"].(string); ok {
+		return s
+	}
+	turns, _ := body["messages"].([]any)
+	if turns == nil {
+		turns, _ = body["input"].([]any)
+	}
+	for _, t := range turns {
+		turn, _ := t.(map[string]any)
+		if turn["role"] != "user" {
+			continue
+		}
+		if s, ok := turn["content"].(string); ok {
+			return s
+		}
+		var text strings.Builder
+		parts, _ := turn["content"].([]any)
+		for _, p := range parts {
+			part, _ := p.(map[string]any)
+			s, _ := part["text"].(string)
+			text.WriteString(s)
+		}
+		return text.String()
 	}
 	return ""
 }

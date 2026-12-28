@@ -402,6 +402,39 @@ func CodexLimit(h http.Header, body []byte, now int64) Limit {
 	return lim
 }
 
+// openCodeGoWindows maps the limit names in Go's refusals to the windows its
+// usage endpoint reports (see proxy.UsageWindows).
+var openCodeGoWindows = map[string]struct{ id, label string }{
+	"5 hour":  {"opencode-go-usage-five-hour", "5 hours"},
+	"weekly":  {"opencode-go-usage-weekly", "7 days"},
+	"monthly": {"opencode-go-usage-monthly", "Monthly"},
+}
+
+// OpenCodeGoLimit interprets an OpenCode Go 429. GoUsageLimitError means the
+// plan's own allowance ran out. Every other 429 (a free model's limit, a
+// workspace budget, the model's provider being busy) is about the model asked
+// for, so the account keeps serving the rest.
+func OpenCodeGoLimit(h http.Header, body []byte, now int64) Limit {
+	lim := Limit{Until: RetryAfter(h, now)}
+	if !strings.Contains(string(body), "GoUsageLimitError") {
+		lim.Scoped = true
+		return lim
+	}
+	var parsed struct {
+		Metadata struct {
+			LimitName string `json:"limitName"`
+			ResetsAt  string `json:"resetsAt"`
+		} `json:"metadata"`
+	}
+	_ = json.Unmarshal(body, &parsed)
+	w := openCodeGoWindows[parsed.Metadata.LimitName]
+	lim.Account, lim.WindowID, lim.Label = true, w.id, w.label
+	if at := parseUnix(parsed.Metadata.ResetsAt); at != nil && *at > now {
+		lim.Until = *at
+	}
+	return lim
+}
+
 // RetryAfter parses a Retry-After header (seconds or HTTP date) into unix ms.
 func RetryAfter(h http.Header, now int64) int64 {
 	if h == nil {
