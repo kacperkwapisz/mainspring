@@ -24,6 +24,26 @@ const (
 
 var inferenceRoot = "https://opencode.ai/inference"
 
+// Agent is the User-Agent for Mainspring's own requests and for clients that
+// send none. OpenCode asks for a real name, not an HTTP library's. main adds
+// the version.
+var Agent = "mainspring"
+
+// clientHeaders are the headers that tell OpenCode which tool is calling, and
+// from which session, as the client sent them.
+func clientHeaders(inbound map[string]string) map[string]string {
+	headers := map[string]string{"User-Agent": Agent}
+	for _, name := range []string{
+		"User-Agent", sessionHeader, "x-opencode-session-id", "x-opencode-parent-session-id",
+		"x-opencode-project", "x-opencode-client",
+	} {
+		if v := httpx.Header(inbound, name); v != "" {
+			headers[name] = v
+		}
+	}
+	return headers
+}
+
 // SetInferenceRootForTest overrides the Console inference root. Returns the previous value.
 func SetInferenceRootForTest(root string) string {
 	prev := inferenceRoot
@@ -88,8 +108,7 @@ func (e *Executor) Execute(ctx context.Context, credential domain.Credential, bo
 	if opts.CountTokens {
 		return badRequest("count_tokens is not supported for OpenCode"), nil
 	}
-	headers := map[string]string{sessionHeader: httpx.Header(opts.InboundHeaders, sessionHeader)}
-	return call(ctx, inferenceRoot, credential.Tokens.AccessToken, wire, family, body, headers, opts.Stream)
+	return call(ctx, inferenceRoot, credential.Tokens.AccessToken, wire, family, body, clientHeaders(opts.InboundHeaders), opts.Stream)
 }
 
 func badRequest(message string) provider.ExecuteResult {
@@ -165,7 +184,7 @@ func wrap(res *http.Response, stream bool) (provider.ExecuteResult, error) {
 func fetchLiveIDs(ctx context.Context, secret string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	headers := map[string]string{"Accept": "application/json"}
+	headers := map[string]string{"Accept": "application/json", "User-Agent": Agent}
 	if secret != "" {
 		headers["Authorization"] = "Bearer " + secret
 	}

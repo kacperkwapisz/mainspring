@@ -27,7 +27,7 @@ type fakeGo struct {
 	resetsAt  time.Time
 }
 
-type goCall struct{ path, key, model, session, agent, beta string }
+type goCall struct{ path, key, model, session, agent, beta, client string }
 
 func (f *fakeGo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
@@ -37,6 +37,9 @@ func (f *fakeGo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		fmt.Fprintf(w, format, args...)
+	}
+	if agent := r.Header.Get("User-Agent"); strings.HasPrefix(agent, "Go-http-client") {
+		f.t.Errorf("%s came from %q, a library's name", r.URL.Path, agent)
 	}
 	switch r.URL.Path {
 	case "/go/v1/models": // public: any key, or none
@@ -72,7 +75,7 @@ func (f *fakeGo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Model string `json:"model"`
 	}
 	_ = json.Unmarshal(raw, &body)
-	f.calls = append(f.calls, goCall{r.URL.Path, key, body.Model, r.Header.Get("x-opencode-session"), r.Header.Get("User-Agent"), r.Header.Get("anthropic-beta")})
+	f.calls = append(f.calls, goCall{r.URL.Path, key, body.Model, r.Header.Get("x-opencode-session"), r.Header.Get("User-Agent"), r.Header.Get("anthropic-beta"), r.Header.Get("x-opencode-client")})
 	switch {
 	case r.Header.Get("x-opencode-session") == "":
 		answer(400, `{"type":"error","error":{"type":"MissingSessionID","message":"Request is missing x-opencode-session"}}`)
@@ -219,12 +222,20 @@ func TestOpenCodeGoRequests(t *testing.T) {
 
 	// OpenCode's own header wins; a client without a session gets one that
 	// lasts for the conversation.
-	post("/v1/chat/completions", map[string]string{"x-opencode-session": "ses_1", "X-Session-Id": "other"}, goChat)
-	if got := f.last().session; got != "ses_1" {
+	post("/v1/chat/completions", map[string]string{"x-opencode-session": "ses_1", "X-Session-Id": "other", "x-opencode-client": "opencode"}, goChat)
+	if got := f.last(); got.session != "ses_1" || got.client != "opencode" {
+		t.Fatalf("%+v", got)
+	}
+	// A Codex subagent is a conversation of its own.
+	post("/v1/chat/completions", map[string]string{"session-id": "child", "x-codex-parent-thread-id": "parent"}, goChat)
+	if got := f.last().session; got != "child" {
 		t.Fatalf("session %q", got)
 	}
 	post("/v1/chat/completions", nil, goChat)
 	turn1 := f.last().session
+	if got := f.last().agent; !strings.HasPrefix(got, "mainspring") {
+		t.Fatalf("agent %q", got)
+	}
 	post("/v1/chat/completions", nil, `{"model":"opencode-go/kimi-k3","messages":[{"role":"system","content":"x"},{"role":"user","content":[{"type":"text","text":"fix the build","cache_control":{"type":"ephemeral"}}]},{"role":"assistant","content":"ok"},{"role":"user","content":"go on"}]}`)
 	turn2 := f.last().session
 	post("/v1/chat/completions", nil, `{"model":"opencode-go/kimi-k3","messages":[{"role":"user","content":"another task"}]}`)

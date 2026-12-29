@@ -100,13 +100,9 @@ func (e *GoExecutor) Execute(ctx context.Context, credential domain.Credential, 
 		return badRequest("count_tokens is not supported for OpenCode Go"), nil
 	}
 	family := e.familyOf(wire)
-	headers := map[string]string{
-		// Go asks clients to name themselves, so it sees the tool, not Mainspring.
-		"User-Agent": httpx.Header(opts.InboundHeaders, "User-Agent"),
-		// Go refuses requests that don't say which conversation they belong to.
-		sessionHeader: httpx.Header(opts.InboundHeaders, sessionHeader),
-	}
+	headers := clientHeaders(opts.InboundHeaders)
 	if headers[sessionHeader] == "" {
+		// Go refuses requests that don't say which conversation they belong to.
 		headers[sessionHeader] = opts.SessionID
 	}
 	if family == FamilyMessages {
@@ -169,7 +165,7 @@ var goWindows = []struct{ meter, id, label string }{
 // FetchGoUsage reads how much of the account's plan is used.
 func FetchGoUsage(ctx context.Context, credential domain.Credential) (sub.Snapshot, error) {
 	res, err := provider.GetJSON(ctx, goRoot()+"/v1/usage", map[string]string{
-		"Accept": "application/json", "Authorization": "Bearer " + credential.Tokens.AccessToken,
+		"Accept": "application/json", "User-Agent": Agent, "Authorization": "Bearer " + credential.Tokens.AccessToken,
 	})
 	if err != nil {
 		return sub.Snapshot{}, err

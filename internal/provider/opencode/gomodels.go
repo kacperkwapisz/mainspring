@@ -39,7 +39,7 @@ func fetchGoModels(ctx context.Context, key string) ([]goModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	res, err := provider.GetJSON(ctx, goRoot()+"/v1/models", map[string]string{
-		"Accept": "application/json", "Authorization": "Bearer " + key,
+		"Accept": "application/json", "User-Agent": Agent, "Authorization": "Bearer " + key,
 	})
 	if err != nil {
 		return nil, err

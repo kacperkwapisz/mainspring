@@ -6,8 +6,8 @@ Mainspring shows the newest entries under **What's new** in the panel, and each 
 
 - Use your OpenCode Go subscription. Choose **Add account → OpenCode Go** and paste the API key your plan covers. Its models show up as `opencode-go/<id>`, like `opencode-go/kimi-k3`, and work from Claude Code, Codex and any OpenAI-style tool.
 - Go accounts sit in the Pool with their 5-hour, weekly and monthly limits. When one runs out, Mainspring moves the session to your next Go account and brings the first one back when the limit resets.
-- OpenCode refuses Go requests without a session ID. Mainspring passes on the one your tool sends, and makes one that lasts for the conversation when it sends none.
-- Requests to OpenCode Console now carry the `x-opencode-session` header your tool sends, which OpenCode uses for prompt caching. Before, Mainspring dropped it. Failed Console requests also show OpenCode's own message.
+- OpenCode refuses Go requests without a session ID. Mainspring passes on the one your tool sends, and makes one that lasts for the conversation when it sends none. OpenCode also sees which tool is calling, as it asks.
+- Requests to OpenCode Console now carry your tool's name and the `x-opencode-*` headers it sends, such as the session ID OpenCode uses for prompt caching. Before, Mainspring dropped them. Failed Console requests also show OpenCode's own message.
 
 ## [1.14.0] - 2026-12-22
 

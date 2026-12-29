@@ -177,7 +177,7 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 			opts := provider.ExecuteOptions{
 				Stream: req.Stream, CountTokens: req.CountTokens, Compact: req.Compact,
 				InboundHeaders: req.InboundHeaders, CallerKey: req.Key.ID,
-				SessionID: route.ConversationID(sessionKey, bodyMap),
+				SessionID: route.ConversationID(req.InboundHeaders, bodyMap, req.Key.ID),
 				CacheTTL:  cacheTTL(hub, hop.Provider, sessionKey, translated.Body),
 			}
 			result, err := executor.Execute(ctx, cred, translated.Body, opts)
