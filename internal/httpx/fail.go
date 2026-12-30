@@ -444,18 +444,32 @@ func looksBinary(raw []byte) bool {
 	return nul > 0
 }
 
+// helpLink reports whether url is a page the provider sends the user to, such
+// as the OpenCode setting that turns a model on, rather than an API address.
+func helpLink(url string) bool {
+	path, ok := strings.CutPrefix(url, "https://opencode.ai/")
+	return ok && !strings.HasPrefix(path, "inference")
+}
+
 func stripURLs(s string) string {
 	out := s
 	for _, prefix := range []string{"https://", "http://"} {
+		from := 0
 		for {
-			i := strings.Index(strings.ToLower(out), prefix)
+			i := strings.Index(strings.ToLower(out[from:]), prefix)
 			if i < 0 {
 				break
 			}
+			i += from
 			j := i + len(prefix)
 			for j < len(out) && !unicode.IsSpace(rune(out[j])) && out[j] != '"' && out[j] != '\'' {
 				j++
 			}
+			if helpLink(out[i:j]) {
+				from = j
+				continue
+			}
+			from = 0
 			out = strings.TrimSpace(out[:i] + out[j:])
 			out = strings.TrimSpace(strings.Trim(out, ":-"))
 		}

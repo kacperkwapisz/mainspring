@@ -142,7 +142,17 @@ func call(ctx context.Context, root, key, wire string, family Family, body any, 
 	if err != nil {
 		return provider.ExecuteResult{}, err
 	}
-	return wrap(res, stream)
+	result, err := wrap(res, stream)
+	if result.Status == http.StatusForbidden && agentBlocked(string(result.Raw)) {
+		return badRequest(fmt.Sprintf("OpenCode blocks requests from %q. Set a User-Agent that names your tool, like my-agent/1.0", headers["User-Agent"])), nil
+	}
+	return result, err
+}
+
+// agentBlocked reports whether a 403 is OpenCode's firewall refusing the
+// User-Agent. Cloudflare answers with JSON or with just the code.
+func agentBlocked(raw string) bool {
+	return strings.Contains(raw, `"browser_signature_banned"`) || strings.TrimSpace(raw) == "error code: 1010"
 }
 
 func (e *Executor) Refresh(_ context.Context, credential domain.Credential) (domain.Credential, error) {

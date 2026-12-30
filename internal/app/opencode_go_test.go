@@ -77,10 +77,16 @@ func (f *fakeGo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(raw, &body)
 	f.calls = append(f.calls, goCall{r.URL.Path, key, body.Model, r.Header.Get("x-opencode-session"), r.Header.Get("User-Agent"), r.Header.Get("anthropic-beta"), r.Header.Get("x-opencode-client")})
 	switch {
+	case strings.HasPrefix(r.Header.Get("User-Agent"), "Python-urllib/"):
+		if strings.HasSuffix(r.Header.Get("User-Agent"), "/2.7") {
+			answer(403, "error code: 1010\n")
+			return
+		}
+		answer(403, `{"title":"Error 1010: Access denied","status":403,"detail":"The site owner has blocked access based on your browser's signature.","error_code":1010,"error_name":"browser_signature_banned","cloudflare_error":true}`)
 	case r.Header.Get("x-opencode-session") == "":
 		answer(400, `{"type":"error","error":{"type":"MissingSessionID","message":"Request is missing x-opencode-session"}}`)
 	case body.Model == "blocked":
-		answer(403, `{"type":"error","error":{"type":"ModelError","message":"This model is off in your workspace's privacy settings."}}`)
+		answer(400, `{"error":{"type":"invalid_request_error","message":"Every provider serving this model trains on request data. Turn on \"Allow paid endpoints that train on request data\" at https://opencode.ai/console/wrk_1/settings/privacy#training to use it."}}`)
 	case body.Model == "free":
 		w.Header().Set("Retry-After", "600")
 		answer(429, `{"type":"error","error":{"type":"FreeUsageLimitError","message":"Rate limit exceeded."}}`)
@@ -231,6 +237,12 @@ func TestOpenCodeGoRequests(t *testing.T) {
 	if got := f.last().session; got != "child" {
 		t.Fatalf("session %q", got)
 	}
+	// OpenCode's firewall refuses some library names without saying why.
+	for _, agent := range []string{"Python-urllib/3.12", "Python-urllib/2.7"} {
+		if code, body := post("/v1/chat/completions", map[string]string{"User-Agent": agent}, goChat); code != 400 || !strings.Contains(body, "Set a User-Agent") {
+			t.Fatalf("%s: %d %s", agent, code, body)
+		}
+	}
 	post("/v1/chat/completions", nil, goChat)
 	turn1 := f.last().session
 	if got := f.last().agent; !strings.HasPrefix(got, "mainspring") {
@@ -252,7 +264,7 @@ func TestOpenCodeGoLimitMovesToTheNextAccount(t *testing.T) {
 	}
 
 	// A model that's off, or a free model's limit, says nothing about the rest.
-	if code, out := post("/v1/chat/completions", nil, strings.Replace(goChat, "kimi-k3", "blocked", 1)); code != 403 || !strings.Contains(out, "privacy settings") {
+	if code, out := post("/v1/chat/completions", nil, strings.Replace(goChat, "kimi-k3", "blocked", 1)); code != 400 || !strings.Contains(out, "https://opencode.ai/console/wrk_1/settings/privacy#training") {
 		t.Fatalf("%d %s", code, out)
 	}
 	if code, _ := post("/v1/chat/completions", nil, strings.Replace(goChat, "kimi-k3", "free", 1)); code != 429 {
