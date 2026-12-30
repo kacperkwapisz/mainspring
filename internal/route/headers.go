@@ -410,6 +410,12 @@ var openCodeGoWindows = map[string]struct{ id, label string }{
 	"monthly": {"opencode-go-usage-monthly", "Monthly"},
 }
 
+// OpenCodeLimit interprets an OpenCode Console 429. FreeUsageLimitError is about
+// the free model asked for, so the account keeps serving the rest.
+func OpenCodeLimit(h http.Header, body []byte, now int64) Limit {
+	return Limit{Until: RetryAfter(h, now), Scoped: strings.Contains(string(body), "FreeUsageLimitError")}
+}
+
 // OpenCodeGoLimit interprets an OpenCode Go 429. GoUsageLimitError means the
 // plan's own allowance ran out. Every other 429 (a free model's limit, a
 // workspace budget, the model's provider being busy) is about the model asked

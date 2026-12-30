@@ -2,6 +2,12 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.15.1] - 2026-12-30
+
+- When OpenCode Console refuses a free model, like `opencode/big-pickle`, Mainspring rests only that model. Before, the whole account rested for about an hour, paid models included.
+- OpenCode's free Console models work when you use them from OpenCode, connected to Mainspring. OpenCode refuses them from other tools, and the docs now say so.
+- Errors from OpenCode keep links to its home page too.
+
 ## [1.15.0] - 2026-12-30
 
 - Use your OpenCode Go subscription. Choose **Add account → OpenCode Go** and paste the API key your plan covers. Its models show up as `opencode-go/<id>`, like `opencode-go/kimi-k3`, and work from Claude Code, Codex and any OpenAI-style tool.

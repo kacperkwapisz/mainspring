@@ -132,6 +132,7 @@ func TestCleanMessageKeepsHelpLinks(t *testing.T) {
 		`Turn it on at https://opencode.ai/console/wrk_1/settings/privacy#training to use it.`:   `Turn it on at https://opencode.ai/console/wrk_1/settings/privacy#training to use it.`,
 		`See https://opencode.ai/go or https://api.example.com/v1 for more`:                      `See https://opencode.ai/go or for more`,
 		`Post "https://opencode.ai/inference/go/openai/v1/chat/completions": connection refused`: `Post "": connection refused`,
+		`Free models work in OpenCode (https://opencode.ai); see https://opencode.ai`:            `Free models work in OpenCode (https://opencode.ai); see https://opencode.ai`,
 		`https://opencode.ai.example.com/x failed`:                                               `failed`,
 	} {
 		if got := CleanMessage(in); got != want {

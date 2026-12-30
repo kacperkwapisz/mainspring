@@ -110,6 +110,8 @@ func observeModel(hub *Hub, cred domain.Credential, model string, result provide
 			lim = route.ClaudeLimit(result.Header, now)
 		case domain.ProviderCodex:
 			lim = route.CodexLimit(result.Header, result.Raw, now)
+		case domain.ProviderOpenCode:
+			lim = route.OpenCodeLimit(result.Header, result.Raw, now)
 		case domain.ProviderOpenCodeGo:
 			lim = route.OpenCodeGoLimit(result.Header, result.Raw, now)
 		default:
