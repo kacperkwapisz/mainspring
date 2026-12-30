@@ -447,8 +447,11 @@ func looksBinary(raw []byte) bool {
 // helpLink reports whether url is a page the provider sends the user to, such
 // as the OpenCode setting that turns a model on, rather than an API address.
 func helpLink(url string) bool {
-	path, ok := strings.CutPrefix(url, "https://opencode.ai/")
-	return ok && !strings.HasPrefix(path, "inference")
+	path, ok := strings.CutPrefix(url, "https://opencode.ai")
+	if !ok || (path != "" && !strings.ContainsRune("/?#),;", rune(path[0]))) {
+		return false // another host, like opencode.ai.example.com
+	}
+	return !strings.HasPrefix(path, "/inference")
 }
 
 func stripURLs(s string) string {

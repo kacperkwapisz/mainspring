@@ -34,7 +34,11 @@ Create the key in OpenCode Console, from the account menu under **API keys**. On
 - **Limits**: your paid models share one allowance with a 5-hour, a weekly and a monthly limit. When one runs out, Mainspring rests the account until it resets, free models included. It does this even with **Use balance** on in OpenCode Console. Mainspring reads these limits every 30 minutes, so with **Use balance** on, requests can use your balance until the next read.
 - **Sessions**: OpenCode refuses Go requests that don't name their conversation. Mainspring passes on the session ID your tool sends. For a tool that sends none, it makes one from your key and the conversation's first message, so it stays the same on every turn.
 - **Which tools**: OpenCode means Go for coding agents and [watches for abuse](https://opencode.ai/docs/console/go/#where-can-i-use-it). It sees your tool's own `User-Agent`, or `mainspring/<version>` when the tool sends none. In your own scripts, set one that names the script, like `my-agent/1.0`, not an HTTP library's default. OpenCode blocks some of those, such as `Python-urllib`.
-- **Free models**: OpenCode says its free chat models work only from OpenCode itself. They are in the model list, but OpenCode can refuse them from other tools.
+- **Free models**: the contributor models on Go cost nothing, but their providers train on what you send. OpenCode refuses them until you allow that under **Settings → Privacy**.
+
+## OpenCode Console free models
+
+OpenCode Console has free models, like `opencode/big-pickle`. OpenCode serves them [only to its own app](https://opencode.ai/docs/console/api/inference/), so they work when you [connect OpenCode to Mainspring](connect.md#opencode), and it refuses them from other tools. A refusal rests only that model. The account's other models keep working.
 
 ## Names
 
