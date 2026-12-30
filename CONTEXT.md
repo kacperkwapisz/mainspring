@@ -1,15 +1,15 @@
 # Mainspring
 
-A self-hosted proxy that pools AI subscriptions (Claude, Codex, Grok, Cursor, OpenCode Console, OpenAI-compatible APIs) behind one OpenAI- and Anthropic-compatible endpoint, and routes each request to an account by session and quota.
+A self-hosted proxy that pools AI subscriptions (Claude, Codex, Grok, Cursor, OpenCode Go, OpenCode Console, OpenAI-compatible APIs) behind one OpenAI- and Anthropic-compatible endpoint, and routes each request to an account by session and quota.
 
 ## Language
 
 **Credential** (shown as *account* or *source* in the panel):
-An OAuth login for one provider account, an OpenCode Console service key, or an OpenAI-compatible source (base URL + key), stored encrypted in SQLite.
+An OAuth login for one provider account, an OpenCode Go or OpenCode Console key, or an OpenAI-compatible source (base URL + key), stored encrypted in SQLite.
 _Avoid_: auth file, token
 
 **Pool**:
-All credentials of the providers that report quota windows (Claude, Codex), in routing order.
+All credentials of the providers that report quota windows (Claude, Codex, OpenCode Go), in routing order.
 
 **Window**:
 One quota window a provider reports on its responses: an id, a label, how much is used and when it resets. Providers add and change windows, so nothing assumes a fixed set.

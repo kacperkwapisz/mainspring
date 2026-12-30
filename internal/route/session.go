@@ -12,6 +12,8 @@ import (
 	"github.com/kacperkwapisz/mainspring/internal/domain"
 )
 
+const codexParentHeader = "x-codex-parent-thread-id"
+
 var legacyClaudeSession = regexp.MustCompile(`_session_([0-9a-fA-F-]{36})`)
 
 // SessionKey finds the conversation a request belongs to, so every request of
@@ -44,7 +46,7 @@ func SessionKey(headers map[string]string, body map[string]any, localKeyID strin
 		}
 	}
 	// Codex subagents stay on their parent's account.
-	if v := h("x-codex-parent-thread-id"); v != "" {
+	if v := h(codexParentHeader); v != "" {
 		return "codex:" + v
 	}
 	for _, name := range []string{"session-id", "session_id", "thread-id"} {
@@ -62,7 +64,7 @@ func SessionKey(headers map[string]string, body map[string]any, localKeyID strin
 			}
 		}
 	}
-	for _, name := range []string{"X-Session-ID", "X-Session-Affinity"} {
+	for _, name := range []string{"X-Session-ID", "X-Session-Affinity", "x-opencode-session"} {
 		if v := h(name); v != "" {
 			return "sid:" + v
 		}
@@ -83,6 +85,57 @@ func SessionKey(headers map[string]string, body map[string]any, localKeyID strin
 	}
 	if localKeyID != "" {
 		return "key:" + localKeyID
+	}
+	return ""
+}
+
+// ConversationID names the conversation a request belongs to, for a provider
+// that refuses requests without one. It is the client's own session id, and a
+// Codex subagent's own rather than its parent's. When the client sent none, it
+// is a hash of the LocalKey and the opening user message, which stay the same
+// for every turn of a conversation.
+func ConversationID(headers map[string]string, body map[string]any, localKeyID string) string {
+	own := map[string]string{}
+	for k, v := range headers {
+		if !strings.EqualFold(k, codexParentHeader) {
+			own[k] = v
+		}
+	}
+	key := SessionKey(own, body, localKeyID)
+	kind, id, _ := strings.Cut(key, ":")
+	if kind != "key" && id != "" {
+		return id
+	}
+	sum := sha256.Sum256([]byte(key + "\x00" + openingText(body)))
+	return "ses_" + hex.EncodeToString(sum[:16])
+}
+
+// openingText is the text of the first user message in a chat, Messages or
+// Responses body. Only text counts: clients move cache markers between turns.
+func openingText(body map[string]any) string {
+	if s, ok := body["input"].(string); ok {
+		return s
+	}
+	turns, _ := body["messages"].([]any)
+	if turns == nil {
+		turns, _ = body["input"].([]any)
+	}
+	for _, t := range turns {
+		turn, _ := t.(map[string]any)
+		if turn["role"] != "user" {
+			continue
+		}
+		if s, ok := turn["content"].(string); ok {
+			return s
+		}
+		var text strings.Builder
+		parts, _ := turn["content"].([]any)
+		for _, p := range parts {
+			part, _ := p.(map[string]any)
+			s, _ := part["text"].(string)
+			text.WriteString(s)
+		}
+		return text.String()
 	}
 	return ""
 }

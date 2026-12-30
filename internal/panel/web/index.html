@@ -181,7 +181,7 @@
         <!-- First run -->
         <template x-if="pool && pool.empty">
           <div class="card guide">
-            <div class="guide-step"><div class="n">1</div><div style="flex:1"><div class="strong">Add an account</div><div class="subtle">Sign in to a Claude or Codex subscription, or connect Grok, Cursor, OpenCode Console or an OpenAI-compatible API</div></div><button class="btn btn-ink btn-sm" @click="addAccount()"><span x-html="icon('plus','#171717')"></span>Add account</button></div>
+            <div class="guide-step"><div class="n">1</div><div style="flex:1"><div class="strong">Add an account</div><div class="subtle">Sign in to a Claude or Codex subscription, or connect Grok, Cursor, OpenCode Go, OpenCode Console or an OpenAI-compatible API</div></div><button class="btn btn-ink btn-sm" @click="addAccount()"><span x-html="icon('plus','#171717')"></span>Add account</button></div>
             <div class="guide-step"><div class="n">2</div><div style="flex:1"><div class="strong">Create a key</div><div class="subtle">Give each machine its own key, so you can see what it uses and revoke it on its own</div></div><a class="btn btn-secondary btn-sm" href="#/keys">Create key</a></div>
             <div class="guide-step"><div class="n">3</div><div style="flex:1;display:flex;flex-direction:column;gap:10px;min-width:0"><div><div class="strong">Point your tools at the endpoint</div><div class="subtle">Use the key from step 2 wherever a tool asks for an API key</div></div>
               <div class="secret"><span class="mono" x-text="endpoint"></span><button class="btn-icon" @click="copy(endpoint,'the endpoint', $el)" x-html="icon('copy')" aria-label="Copy"></button></div>
@@ -769,11 +769,11 @@
 
       <!-- OpenCode secret -->
       <template x-if="dialog.kind === 'secret'"><form style="display:flex;flex-direction:column;gap:20px" @submit.prevent="submitSecret()">
-        <div class="dialog-head"><button type="button" class="btn-icon" @click="closeDialog(); addAccount()" aria-label="Back" x-html="icon('back')"></button><h2>Add OpenCode Console</h2></div>
-        <div class="subtle">Its models show up here as <span class="mono">opencode/&lt;id&gt;</span>, like <span class="mono">opencode/kimi-k3</span></div>
-        <div class="field"><label class="label" for="oc">Service account key</label><input id="oc" class="input mono" :class="dialog.error && 'invalid'" x-model="dialog.secret" placeholder="oc_sk_…" autocomplete="off" spellcheck="false">
+        <div class="dialog-head"><button type="button" class="btn-icon" @click="closeDialog(); addAccount()" aria-label="Back" x-html="icon('back')"></button><h2 x-text="dialogTitle()"></h2></div>
+        <div class="subtle">Its models show up here as <span class="mono nowrap" x-text="dialog.provider + '/<id>'"></span>, like <span class="mono nowrap" x-text="dialog.provider + '/kimi-k3'"></span></div>
+        <div class="field"><label class="label" for="oc" x-text="PROVIDERS[dialog.provider].key.label"></label><input id="oc" class="input mono" :class="dialog.error && 'invalid'" x-model="dialog.secret" placeholder="oc_sk_…" autocomplete="off" spellcheck="false">
           <template x-if="dialog.error"><div class="field-error" x-text="dialog.error"></div></template>
-          <div class="help">Create one in OpenCode Console → Settings → Service accounts</div></div>
+          <div class="help" x-text="PROVIDERS[dialog.provider].key.help"></div></div>
         <div class="dialog-foot"><button type="button" class="btn btn-secondary" @click="closeDialog()">Cancel</button><button class="btn btn-ink" :disabled="dialog.busy || !dialog.secret.trim()">Connect</button></div>
       </form></template>
 

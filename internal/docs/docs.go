@@ -178,7 +178,7 @@ func (linkRewriter) Transform(doc *ast.Document, _ text.Reader, _ parser.Context
 // and a link to its Markdown (https://llmstxt.org).
 func (s *Set) LLMs(origin string) string {
 	var b strings.Builder
-	b.WriteString("# Mainspring\n\n> Mainspring pools the AI subscriptions you already pay for (Claude, Codex, Grok, Cursor, OpenCode Console and OpenAI-compatible APIs) behind one OpenAI- and Anthropic-compatible endpoint, with quota-aware routing.\n\n")
+	b.WriteString("# Mainspring\n\n> Mainspring pools the AI subscriptions you already pay for (Claude, Codex, Grok, Cursor, OpenCode Go, OpenCode Console and OpenAI-compatible APIs) behind one OpenAI- and Anthropic-compatible endpoint, with quota-aware routing.\n\n")
 	b.WriteString("Each page below is Markdown. `" + origin + "/llms-full.txt` has every page in one file.\n")
 	for _, g := range Order {
 		b.WriteString("\n## " + g.Name + "\n\n")

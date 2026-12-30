@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kacperkwapisz/mainspring/internal/domain"
+	"github.com/kacperkwapisz/mainspring/internal/httpx"
 	"github.com/kacperkwapisz/mainspring/internal/provider"
 	"github.com/kacperkwapisz/mainspring/internal/translate"
 )
@@ -22,6 +23,26 @@ const (
 )
 
 var inferenceRoot = "https://opencode.ai/inference"
+
+// Agent is the User-Agent for Mainspring's own requests and for clients that
+// send none. OpenCode asks for a real name, not an HTTP library's. main adds
+// the version.
+var Agent = "mainspring"
+
+// clientHeaders are the headers that tell OpenCode which tool is calling, and
+// from which session, as the client sent them.
+func clientHeaders(inbound map[string]string) map[string]string {
+	headers := map[string]string{"User-Agent": Agent}
+	for _, name := range []string{
+		"User-Agent", sessionHeader, "x-opencode-session-id", "x-opencode-parent-session-id",
+		"x-opencode-project", "x-opencode-client",
+	} {
+		if v := httpx.Header(inbound, name); v != "" {
+			headers[name] = v
+		}
+	}
+	return headers
+}
 
 // SetInferenceRootForTest overrides the Console inference root. Returns the previous value.
 func SetInferenceRootForTest(root string) string {
@@ -76,23 +97,32 @@ func (e *Executor) ModelsFor(ctx context.Context, credential domain.Credential) 
 }
 
 func (e *Executor) Execute(ctx context.Context, credential domain.Credential, body any, opts provider.ExecuteOptions) (provider.ExecuteResult, error) {
+	wire := StripPrefix(translate.AsStr(translate.AsMap(body)["model"]))
+	if wire == "" {
+		return badRequest("model is required"), nil
+	}
+	family := FamilyOf(wire)
+	if family == FamilySkip {
+		return badRequest("opencode model is not supported: " + wire), nil
+	}
+	if opts.CountTokens {
+		return badRequest("count_tokens is not supported for OpenCode"), nil
+	}
+	return call(ctx, inferenceRoot, credential.Tokens.AccessToken, wire, family, body, clientHeaders(opts.InboundHeaders), opts.Stream)
+}
+
+func badRequest(message string) provider.ExecuteResult {
+	return provider.ExecuteResult{OK: false, Status: 400, Body: map[string]any{"error": map[string]any{"type": "invalid_request_error", "message": message}}, Message: message}
+}
+
+// call sends body to the endpoint under root that speaks family's format, as
+// the model wire. Empty headers are left out.
+func call(ctx context.Context, root, key, wire string, family Family, body any, headers map[string]string, stream bool) (provider.ExecuteResult, error) {
 	// A copy: the body can be the client's own map, and each retry starts
 	// from it again.
 	rec := map[string]any{}
 	for k, v := range translate.AsMap(body) {
 		rec[k] = v
-	}
-	model := translate.AsStr(rec["model"])
-	wire := StripPrefix(model)
-	if wire == "" {
-		return provider.ExecuteResult{OK: false, Status: 400, Body: map[string]any{"error": map[string]any{"type": "invalid_request_error", "message": "model is required"}}, Message: "model required"}, nil
-	}
-	family := FamilyOf(wire)
-	if family == FamilySkip {
-		return provider.ExecuteResult{OK: false, Status: 400, Retryable: false, Body: map[string]any{"error": map[string]any{"type": "invalid_request_error", "message": "opencode model is not supported: " + wire}}, Message: "unsupported opencode model"}, nil
-	}
-	if opts.CountTokens {
-		return provider.ExecuteResult{OK: false, Status: 400, Body: map[string]any{"error": map[string]any{"type": "invalid_request_error", "message": "count_tokens is not supported for OpenCode"}}, Message: "count_tokens unsupported"}, nil
 	}
 	rec["model"] = wire
 	if family == FamilyMessages {
@@ -100,33 +130,29 @@ func (e *Executor) Execute(ctx context.Context, credential domain.Credential, bo
 			rec["max_tokens"] = 1024
 		}
 	}
-	path := pathFor(family)
-	headers := map[string]string{
-		"Accept":        "application/json",
-		"Authorization": "Bearer " + credential.Tokens.AccessToken,
-	}
-	if opts.InboundHeaders != nil {
-		if s := strings.TrimSpace(opts.InboundHeaders[sessionHeader]); s != "" {
-			headers[sessionHeader] = s
-		}
-	}
-	if opts.Stream {
-		switch family {
-		case FamilyChat, FamilyResponses:
-			rec["stream"] = true
-			headers["Accept"] = "text/event-stream"
-		case FamilyMessages:
-			rec["stream"] = true
-			headers["Accept"] = "text/event-stream"
-		}
-	} else if family == FamilyChat || family == FamilyResponses {
+	headers["Accept"] = "application/json"
+	headers["Authorization"] = "Bearer " + key
+	if stream {
+		rec["stream"] = true
+		headers["Accept"] = "text/event-stream"
+	} else if family != FamilyMessages {
 		rec["stream"] = false
 	}
-	res, err := provider.PostJSON(ctx, inferenceRoot+path, rec, headers)
+	res, err := provider.PostJSON(ctx, root+pathFor(family), rec, headers)
 	if err != nil {
 		return provider.ExecuteResult{}, err
 	}
-	return wrap(res, opts.Stream)
+	result, err := wrap(res, stream)
+	if result.Status == http.StatusForbidden && agentBlocked(string(result.Raw)) {
+		return badRequest(fmt.Sprintf("OpenCode blocks requests from %q. Set a User-Agent that names your tool, like my-agent/1.0", headers["User-Agent"])), nil
+	}
+	return result, err
+}
+
+// agentBlocked reports whether a 403 is OpenCode's firewall refusing the
+// User-Agent. Cloudflare answers with JSON or with just the code.
+func agentBlocked(raw string) bool {
+	return strings.Contains(raw, `"browser_signature_banned"`) || strings.TrimSpace(raw) == "error code: 1010"
 }
 
 func (e *Executor) Refresh(_ context.Context, credential domain.Credential) (domain.Credential, error) {
@@ -146,13 +172,7 @@ func pathFor(family Family) string {
 
 func wrap(res *http.Response, stream bool) (provider.ExecuteResult, error) {
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		defer res.Body.Close()
-		raw, _ := io.ReadAll(res.Body)
-		var body any
-		if json.Unmarshal(raw, &body) != nil {
-			body = map[string]any{"error": string(raw)}
-		}
-		return provider.ExecuteResult{OK: false, Status: res.StatusCode, Retryable: provider.IsRetryableStatus(res.StatusCode), Body: body, Message: fmt.Sprintf("upstream %d", res.StatusCode)}, nil
+		return provider.FailFromResponse(res), nil
 	}
 	if stream {
 		ch := make(chan any, 16)
@@ -174,7 +194,7 @@ func wrap(res *http.Response, stream bool) (provider.ExecuteResult, error) {
 func fetchLiveIDs(ctx context.Context, secret string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	headers := map[string]string{"Accept": "application/json"}
+	headers := map[string]string{"Accept": "application/json", "User-Agent": Agent}
 	if secret != "" {
 		headers["Authorization"] = "Bearer " + secret
 	}

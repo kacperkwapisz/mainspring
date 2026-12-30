@@ -85,12 +85,13 @@ func Create(source map[string]string) (*Booted, error) {
 		Status:   status.NewWatcher(),
 		Images:   store.NewImageStore(imageDir(e.DatabasePath)),
 		Executors: map[domain.ProviderID]provider.Executor{
-			domain.ProviderClaude:   claudeexec.Executor{ClientID: e.ClaudeClientID},
-			domain.ProviderCodex:    codexexec.Executor{ClientID: e.CodexClientID},
-			domain.ProviderGrok:     grokexec.Executor{ClientID: e.GrokClientID},
-			domain.ProviderCursor:   &cursorexec.Executor{},
-			domain.ProviderOpenAI:   openaiexec.NewExecutor(),
-			domain.ProviderOpenCode: opencodeexec.NewExecutor(),
+			domain.ProviderClaude:     claudeexec.Executor{ClientID: e.ClaudeClientID},
+			domain.ProviderCodex:      codexexec.Executor{ClientID: e.CodexClientID},
+			domain.ProviderGrok:       grokexec.Executor{ClientID: e.GrokClientID},
+			domain.ProviderCursor:     &cursorexec.Executor{},
+			domain.ProviderOpenAI:     openaiexec.NewExecutor(),
+			domain.ProviderOpenCode:   opencodeexec.NewExecutor(),
+			domain.ProviderOpenCodeGo: opencodeexec.NewGoExecutor(),
 		},
 	}
 	httpx.SetLogLevel(string(e.LogLevel))

@@ -177,7 +177,8 @@ func Proxy(ctx context.Context, hub *Hub, req Request) (Result, error) {
 			opts := provider.ExecuteOptions{
 				Stream: req.Stream, CountTokens: req.CountTokens, Compact: req.Compact,
 				InboundHeaders: req.InboundHeaders, CallerKey: req.Key.ID,
-				CacheTTL: cacheTTL(hub, hop.Provider, sessionKey, translated.Body),
+				SessionID: route.ConversationID(req.InboundHeaders, bodyMap, req.Key.ID),
+				CacheTTL:  cacheTTL(hub, hop.Provider, sessionKey, translated.Body),
 			}
 			result, err := executor.Execute(ctx, cred, translated.Body, opts)
 			if err != nil {
@@ -439,10 +440,15 @@ type hop struct {
 
 func resolveProviderChain(hub *Hub, rawModel string) []hop {
 	if strings.HasPrefix(rawModel, "opencode/") {
-		if opencodeConnected(hub) {
+		if connected(hub, domain.ProviderOpenCode) {
 			return []hop{{domain.ProviderOpenCode, rawModel}}
 		}
 		return nil
+	}
+	// Without a Go account the prefix can still name an OpenAI-compatible
+	// source someone set up for Go themselves.
+	if strings.HasPrefix(rawModel, "opencode-go/") && connected(hub, domain.ProviderOpenCodeGo) {
+		return []hop{{domain.ProviderOpenCodeGo, rawModel}}
 	}
 	if hops := openaiSourceHops(hub, rawModel); len(hops) > 0 {
 		return hops
@@ -515,8 +521,8 @@ func resolveProviderChain(hub *Hub, rawModel string) []hop {
 	return nil
 }
 
-func opencodeConnected(hub *Hub) bool {
-	list, _ := hub.Vault.List(domain.ProviderOpenCode)
+func connected(hub *Hub, p domain.ProviderID) bool {
+	list, _ := hub.Vault.List(p)
 	return len(list) > 0
 }
 
@@ -662,12 +668,13 @@ func recordEvent(hub *Hub, req Request, providerID domain.ProviderID, model, cre
 	pt, ct, cr, cw := u.Input, u.Output, u.CacheRead, u.CacheWrite
 	price := store.PriceUsage{Input: pt, Output: ct, CacheRead: cr, CacheWrite: cw, CacheWrite1h: u.CacheWrite1h}
 	priceProvider := map[domain.ProviderID]string{
-		domain.ProviderClaude:   "anthropic",
-		domain.ProviderCodex:    "openai",
-		domain.ProviderGrok:     "xai",
-		domain.ProviderCursor:   "cursor",
-		domain.ProviderOpenAI:   "openai",
-		domain.ProviderOpenCode: "opencode",
+		domain.ProviderClaude:     "anthropic",
+		domain.ProviderCodex:      "openai",
+		domain.ProviderGrok:       "xai",
+		domain.ProviderCursor:     "cursor",
+		domain.ProviderOpenAI:     "openai",
+		domain.ProviderOpenCode:   "opencode",
+		domain.ProviderOpenCodeGo: "opencode-go",
 	}[providerID]
 	meterModel := model
 	if routed != "" {
@@ -678,7 +685,7 @@ func recordEvent(hub *Hub, req Request, providerID domain.ProviderID, model, cre
 	case domain.ProviderOpenAI:
 		// Priced as the source's model list shows it (provider.CatalogIndex).
 		usd = hub.Prices.EstimateSource(meterModel, price)
-	case domain.ProviderOpenCode:
+	case domain.ProviderOpenCode, domain.ProviderOpenCodeGo:
 		usd = hub.Prices.Estimate(priceProvider, meterModel, price)
 		if usd == 0 {
 			if i := strings.Index(meterModel, "/"); i >= 0 {

@@ -126,3 +126,16 @@ func TestCancelIsDebugOnly(t *testing.T) {
 		t.Fatalf("cancel at info: %q", buf.String())
 	}
 }
+
+func TestCleanMessageKeepsHelpLinks(t *testing.T) {
+	for in, want := range map[string]string{
+		`Turn it on at https://opencode.ai/console/wrk_1/settings/privacy#training to use it.`:   `Turn it on at https://opencode.ai/console/wrk_1/settings/privacy#training to use it.`,
+		`See https://opencode.ai/go or https://api.example.com/v1 for more`:                      `See https://opencode.ai/go or for more`,
+		`Post "https://opencode.ai/inference/go/openai/v1/chat/completions": connection refused`: `Post "": connection refused`,
+		`https://opencode.ai.example.com/x failed`:                                               `failed`,
+	} {
+		if got := CleanMessage(in); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+}

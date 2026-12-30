@@ -16,6 +16,7 @@ import (
 
 	"github.com/kacperkwapisz/mainspring/internal/app"
 	"github.com/kacperkwapisz/mainspring/internal/httpx"
+	"github.com/kacperkwapisz/mainspring/internal/provider/opencode"
 	"github.com/kacperkwapisz/mainspring/internal/proxy"
 )
 
@@ -23,6 +24,7 @@ var version = "dev"
 
 func main() {
 	app.Version = version
+	opencode.Agent = "mainspring/" + version
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "auth":

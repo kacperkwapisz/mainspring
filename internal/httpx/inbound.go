@@ -1,6 +1,9 @@
 package httpx
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 func InboundHeaders(r *http.Request) map[string]string {
 	out := map[string]string{}
@@ -10,4 +13,14 @@ func InboundHeaders(r *http.Request) map[string]string {
 		}
 	}
 	return out
+}
+
+// Header reads one of InboundHeaders' values by name, in any case.
+func Header(headers map[string]string, name string) string {
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }

@@ -12,19 +12,21 @@ import (
 type ProviderID string
 
 const (
-	ProviderClaude   ProviderID = "claude"
-	ProviderCodex    ProviderID = "codex"
-	ProviderGrok     ProviderID = "grok"
-	ProviderCursor   ProviderID = "cursor"
-	ProviderOpenAI   ProviderID = "openai"
-	ProviderOpenCode ProviderID = "opencode"
+	ProviderClaude ProviderID = "claude"
+	ProviderCodex  ProviderID = "codex"
+	ProviderGrok   ProviderID = "grok"
+	ProviderCursor ProviderID = "cursor"
+	ProviderOpenAI ProviderID = "openai"
+	// OpenCode Console, pay as you go, and OpenCode Go, its subscription.
+	ProviderOpenCode   ProviderID = "opencode"
+	ProviderOpenCodeGo ProviderID = "opencode-go"
 )
 
-var Providers = []ProviderID{ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode}
+var Providers = []ProviderID{ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode, ProviderOpenCodeGo}
 
 func IsProviderID(v string) bool {
 	switch ProviderID(v) {
-	case ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode:
+	case ProviderClaude, ProviderCodex, ProviderGrok, ProviderCursor, ProviderOpenAI, ProviderOpenCode, ProviderOpenCodeGo:
 		return true
 	default:
 		return false

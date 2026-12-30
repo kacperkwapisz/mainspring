@@ -6,7 +6,7 @@
 
 <p align="center">One endpoint for all your AI subscriptions.</p>
 
-Mainspring runs on one always-on computer at home and pools the AI subscriptions you already pay for: Claude, Codex (ChatGPT), Grok, Cursor, OpenCode Console, and any OpenAI-compatible API. Every other machine points Claude Code, Codex, Cursor, OpenCode or anything that speaks the OpenAI or Anthropic API at that one address.
+Mainspring runs on one always-on computer at home and pools the AI subscriptions you already pay for: Claude, Codex (ChatGPT), Grok, Cursor, OpenCode Go, OpenCode Console, and any OpenAI-compatible API. Every other machine points Claude Code, Codex, Cursor, OpenCode or anything that speaks the OpenAI or Anthropic API at that one address.
 
 - **Logins stay fresh.** Mainspring refreshes tokens before they expire and tells you when a provider rejects one.
 - **Sessions stay put.** Every request of a coding session goes to the same account, so its prompt cache stays warm.
@@ -51,7 +51,7 @@ Data lives in `~/.mainspring` (`mainspring.sqlite` and the `jwt_secret` that enc
 ## First run
 
 1. **Sign in to the panel.** Outside Umbrel the panel uses security keys and passkeys, with no password. Open it over HTTPS or on `localhost`, enter the setup code Mainspring printed when it started, and add a key. Add a second one as a backup.
-2. **Add accounts.** Choose **Add account**. Claude and Codex open their sign-in page in a new tab. When Mainspring runs on another machine, Claude then shows a code to paste into the panel, and Codex's tab ends on a page that can't load; copy its whole address into the panel. Grok uses a device code, Cursor a sign-in or an API key, OpenCode Console a service account key, and OpenAI-compatible APIs a base URL.
+2. **Add accounts.** Choose **Add account**. Claude and Codex open their sign-in page in a new tab. When Mainspring runs on another machine, Claude then shows a code to paste into the panel, and Codex's tab ends on a page that can't load; copy its whole address into the panel. Grok uses a device code, Cursor a sign-in or an API key, OpenCode Go the API key your plan covers, OpenCode Console a service account key, and OpenAI-compatible APIs a base URL.
 3. **Create a key per machine** under **Keys**. The panel shows the exact config for Claude Code, Codex and other tools when you create one.
 
 Security keys are registered without a passkey, so they don't take up one of your YubiKey's passkey slots. Lost every key? Run `mainspring auth reset` on the host for a fresh setup code.

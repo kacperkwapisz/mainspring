@@ -14,3 +14,9 @@ var CursorJSON []byte
 
 //go:embed opencode.json
 var OpenCodeJSON []byte
+
+// opencode-go.json is OpenCode Go's own model list, trimmed to what Mainspring
+// reads.
+//
+//go:embed opencode-go.json
+var OpenCodeGoJSON []byte

@@ -2,6 +2,14 @@
 
 Mainspring shows the newest entries under **What's new** in the panel, and each GitHub release uses its version's entry as its notes. Write for the people running Mainspring: what changed for them and why.
 
+## [1.15.0] - 2026-12-30
+
+- Use your OpenCode Go subscription. Choose **Add account → OpenCode Go** and paste the API key your plan covers. Its models show up as `opencode-go/<id>`, like `opencode-go/kimi-k3`, and work from Claude Code, Codex and any OpenAI-style tool.
+- Go accounts sit in the Pool with their 5-hour, weekly and monthly limits. When one runs out, Mainspring moves the session to your next Go account and brings the first one back when the limit resets.
+- OpenCode refuses Go requests without a session ID. Mainspring passes on the one your tool sends, and makes one that lasts for the conversation when it sends none. OpenCode also sees which tool is calling, as it asks.
+- Requests to OpenCode Console now carry your tool's name and the `x-opencode-*` headers it sends, such as the session ID OpenCode uses for prompt caching. Before, Mainspring dropped them. Failed Console requests also show OpenCode's own message.
+- When OpenCode turns a request down and links to the page that fixes it, such as a privacy setting, the error your tool gets keeps that link.
+
 ## [1.14.0] - 2026-12-22
 
 - Share your usage as a picture. **Share** on the Meter draws a calendar of your last 30 days, 90 days or year, with your totals, longest streak, busiest day and top models. Copy it straight into a post or download it as a PNG. Your accounts, keys and address are never in it, and you can hide the cost and the model names.
